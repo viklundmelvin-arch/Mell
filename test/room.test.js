@@ -1,0 +1,289 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { Room } = require('../game/room');
+
+// Kortlek med bestämd ordning. Utdelning: spelare i tur, dealer öppet, spelare igen, dealer dolt.
+class FixedShoe {
+  constructor(s) { this.cards = s.split(' '); this.id = 1; this.shuffles = 0; this.low = false; }
+  shuffle() { this.shuffles++; }
+  needsShuffle() { return this.low; }
+  draw() {
+    assert.ok(this.cards.length, 'testkortleken tog slut');
+    return { rank: this.cards.shift(), suit: 'S', id: this.id++ };
+  }
+}
+
+function setup(t, cards, count = 2) {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const room = new Room({ code: 'TEST', shoe: new FixedShoe(cards) });
+  const p = ['Anna', 'Bo', 'Cia', 'Dan', 'Eva', 'Fia'].slice(0, count).map((n) => room.join(n));
+  // Hoppar fram i små steg så att kedjade timers hinner med
+  const tick = (ms) => { for (let i = 0; i < ms; i += 20) t.mock.timers.tick(20); };
+  const until = (phase) => {
+    for (let i = 0; i < 3000 && room.phase !== phase; i++) t.mock.timers.tick(20);
+    assert.equal(room.phase, phase);
+  };
+  const act = (m, a) => room.act(m.id, a, room.seq);
+  const go = (...bets) => { p.forEach((m, i) => room.bet(m.id, bets[i] ?? 100)); };
+  return { room, p, tick, until, act, go };
+}
+
+test('vanlig runda med vinst och förlust', (t) => {
+  const { room, p, until, act, go } = setup(t, '10 10 9 9 7 9');
+  room.start(p[0].id);
+  go(100, 200);
+  until('playing');
+  assert.equal(room.turn.playerId, p[0].id);
+  assert.throws(() => act(p[1], 'stand'), /din tur/);
+  act(p[0], 'stand');
+  act(p[1], 'stand');
+  until('results');
+  assert.deepEqual(p.map((m) => m.balance), [1100, 800]);
+});
+
+test('dolda kortet lämnar aldrig servern i förväg', (t) => {
+  const { room, p, until, act, go } = setup(t, '10 10 9 9 7 9');
+  room.start(p[0].id);
+  go();
+  until('playing');
+  const v = room.view(p[0].id);
+  assert.deepEqual(Object.keys(v.dealer.cards[1]).sort(), ['hidden', 'id']);
+  assert.equal(v.dealer.value, 9);
+  assert.ok(!JSON.stringify(v).includes(p[1].token));
+  act(p[0], 'stand');
+  act(p[1], 'stand');
+  assert.equal(room.view(p[0].id).dealer.cards[1].rank, '9');
+});
+
+test('dealerns blackjack avslutar rundan direkt', (t) => {
+  const { room, p, until, go } = setup(t, 'A 10 A K 9 K');
+  room.start(p[0].id);
+  go();
+  until('dealer');
+  assert.equal(room.turn, null);
+  until('results');
+  assert.deepEqual(p.map((m) => m.balance), [1000, 900]);
+});
+
+test('spelarens blackjack hoppar över turen och ger 3:2', (t) => {
+  const { room, p, until, act, go } = setup(t, 'A 10 9 K 9 9');
+  room.start(p[0].id);
+  go(10, 10);
+  until('playing');
+  assert.equal(room.turn.playerId, p[1].id);
+  act(p[1], 'stand');
+  until('results');
+  assert.equal(p[0].balance, 1015);
+});
+
+test('dubbling ger exakt ett kort och dubbel insats', (t) => {
+  const { room, p, until, act, go } = setup(t, '5 10 9 6 9 9 10');
+  room.start(p[0].id);
+  go();
+  until('playing');
+  act(p[0], 'double');
+  assert.equal(p[0].hands[0].cards.length, 3);
+  assert.equal(p[0].balance, 800);
+  assert.equal(room.turn.playerId, p[1].id);
+  act(p[1], 'stand');
+  until('results');
+  assert.equal(p[0].balance, 1200);
+});
+
+test('delning ger två händer, dubbling efter delning men ingen ny delning', (t) => {
+  // Anna 8 8 -> delar till 8+8 och 8+3
+  const { room, p, until, act, go } = setup(t, '8 10 9 8 9 9 8 3 10');
+  room.start(p[0].id);
+  go();
+  until('playing');
+  assert.ok(room.view(p[0].id).actions.includes('split'));
+  act(p[0], 'split');
+  assert.equal(p[0].hands.length, 2);
+  assert.ok(!room.view(p[0].id).actions.includes('split'));
+  assert.throws(() => act(p[0], 'split'), /inte tillåtet/);
+  act(p[0], 'stand');
+  assert.equal(room.turn.handIndex, 1);
+  act(p[0], 'double'); // 8+3+10 = 21
+  act(p[1], 'stand');
+  until('results');
+  // -100 på första handen (16 mot 18), +200 på den andra
+  assert.equal(p[0].balance, 1100);
+});
+
+test('delade ess får ett kort var och räknas inte som blackjack', (t) => {
+  const { room, p, until, act, go } = setup(t, 'A 10 9 A 9 9 K 5');
+  room.start(p[0].id);
+  go();
+  until('playing');
+  act(p[0], 'split');
+  assert.equal(room.turn.playerId, p[1].id, 'turen går vidare direkt');
+  act(p[1], 'stand');
+  until('results');
+  assert.deepEqual(p[0].hands.map((h) => h.result.net), [100, -100]);
+});
+
+test('dealern drar inte när alla gått över', (t) => {
+  const { room, p, until, act, go } = setup(t, '10 10 6 6 6 10 K K');
+  room.start(p[0].id);
+  go();
+  until('playing');
+  act(p[0], 'hit');
+  act(p[1], 'hit');
+  until('results');
+  assert.equal(room.dealer.cards.length, 2);
+  assert.deepEqual(p.map((m) => m.balance), [900, 900]);
+});
+
+test('utan val blir insatsen 10 och beslutet Stanna', (t) => {
+  const { room, p, tick, until } = setup(t, '10 10 9 6 7 9');
+  room.start(p[0].id);
+  tick(19900);
+  assert.equal(room.phase, 'betting');
+  until('playing');
+  assert.deepEqual(p.map((m) => m.bet), [10, 10]);
+  tick(19900);
+  assert.equal(room.turn.playerId, p[0].id);
+  tick(200);
+  assert.equal(room.turn.playerId, p[1].id);
+  until('results');
+  assert.equal(p[0].hands[0].cards.length, 2);
+});
+
+test('dubbelklick på samma beslut räknas en gång', (t) => {
+  const { room, p, until, go } = setup(t, '2 10 9 3 9 9 4 5');
+  room.start(p[0].id);
+  go();
+  until('playing');
+  const seq = room.seq;
+  room.act(p[0].id, 'hit', seq);
+  room.act(p[0].id, 'hit', seq);
+  assert.equal(p[0].hands[0].cards.length, 3);
+});
+
+test('startspelaren roterar', (t) => {
+  const { room, p, until, act, go } = setup(t, Array(4).fill('10 10 10 9 9 9 9 9').join(' '), 3);
+  room.start(p[0].id);
+  const starters = [];
+  for (let i = 0; i < 4; i++) {
+    go(10, 10, 10);
+    until('playing');
+    starters.push(room.get(room.turn.playerId).name);
+    while (room.phase === 'playing') act(room.get(room.turn.playerId), 'stand');
+    until('betting');
+  }
+  assert.deepEqual(starters, ['Anna', 'Bo', 'Cia', 'Anna']);
+});
+
+test('spelare utan marker åker ut och matchen slutar när alla är ute', (t) => {
+  const { room, p, until, act } = setup(t, '10 10 10 7 7 10 10 10 7 10');
+  room.start(p[0].id);
+  p[0].balance = 100;
+  p[1].balance = 200;
+  room.bet(p[0].id, 100);
+  room.bet(p[1].id, 100);
+  until('playing');
+  act(p[0], 'stand');
+  act(p[1], 'stand');
+  until('betting');
+  assert.ok(p[0].out);
+  assert.throws(() => room.bet(p[0].id, 10), /inte satsa/);
+  room.bet(p[1].id, 100);
+  until('playing');
+  act(p[1], 'stand');
+  until('finished');
+  assert.equal(room.round, 2);
+  assert.deepEqual(room.standings().map((s) => [s.name, s.place]), [['Bo', 1], ['Anna', 2]]);
+});
+
+test('matchen slutar efter sista rundan och kan spelas igen', (t) => {
+  const { room, p, until, act, go } = setup(t, Array(5).fill('10 10 10 9 9 9').join(' '));
+  room.setRounds(p[0].id, 5);
+  assert.throws(() => room.setRounds(p[0].id, 7));
+  assert.throws(() => room.start(p[1].id), /värden/);
+  room.start(p[0].id);
+  const late = room.join('Cia');
+  assert.equal(late.playing, false);
+  for (let i = 0; i < 5; i++) {
+    go(10, 10);
+    until('playing');
+    while (room.phase === 'playing') act(room.get(room.turn.playerId), 'stand');
+    until(i < 4 ? 'betting' : 'finished');
+  }
+  assert.ok(room.standings().every((s) => s.place === 1), 'lika saldo delar plats');
+  room.playAgain(p[0].id);
+  room.start(p[0].id);
+  assert.ok(late.playing, 'åskådaren är med i nästa match');
+});
+
+test('frånkopplad spelare får 10 i insats, stannar och behåller saldot', (t) => {
+  const { room, p, tick, until, act } = setup(t, '10 10 9 6 7 9');
+  room.start(p[0].id);
+  room.disconnect(p[0].id);
+  room.bet(p[1].id, 50);
+  assert.equal(room.phase, 'betting', 'kort avbrott ger en chans att komma tillbaka');
+  tick(4100);
+  assert.equal(p[0].bet, 10);
+  until('playing');
+  assert.equal(room.turn.playerId, p[0].id);
+  tick(1300);
+  assert.equal(room.turn.playerId, p[1].id);
+  room.reconnect(p[0].id);
+  assert.equal(p[0].balance, 990);
+  act(p[1], 'stand');
+  until('results');
+});
+
+test('sidomladdning mitt i turen behåller turen och tiden', (t) => {
+  const { room, p, tick, until, act, go } = setup(t, '10 10 9 6 7 9 2');
+  room.start(p[0].id);
+  go();
+  until('playing');
+  tick(5000);
+  room.disconnect(p[0].id);
+  tick(2000);
+  room.reconnect(p[0].id);
+  assert.equal(room.view(p[0].id).remaining, 13000);
+  act(p[0], 'hit');
+  assert.equal(p[0].hands[0].cards.length, 3);
+});
+
+test('ny värd när värden lämnar eller är borta länge', (t) => {
+  const { room, p, tick } = setup(t, '', 3);
+  room.leave(p[0].id);
+  assert.equal(room.hostId, p[1].id);
+  room.disconnect(p[1].id);
+  tick(10000);
+  assert.equal(room.hostId, p[1].id);
+  tick(21000);
+  assert.equal(room.hostId, p[2].id);
+});
+
+test('spelare som lämnar mitt i rundan stoppar inte spelet', (t) => {
+  const { room, p, until } = setup(t, '10 10 9 6 7 9');
+  room.start(p[0].id);
+  p.forEach((m) => room.bet(m.id, 10));
+  until('playing');
+  room.leave(p[0].id);
+  until('results');
+  until('betting');
+  assert.deepEqual(room.members.map((m) => m.name), ['Bo']);
+  room.leave(p[1].id);
+  assert.ok(room.isEmpty());
+});
+
+test('namn och antal spelare kontrolleras', (t) => {
+  const { room } = setup(t, '', 2);
+  for (const bad of ['', '   ', 'a'.repeat(13), null, 5]) assert.throws(() => room.join(bad));
+  assert.throws(() => room.join(' anna '), /upptaget/);
+  ['Cia', 'Dan', 'Eva', 'Åke Öberg 12'].forEach((n) => room.join(n));
+  assert.throws(() => room.join('Gun'), /fullt/);
+});
+
+test('kortleken blandas bara om före en ny runda', (t) => {
+  const { room, p } = setup(t, '');
+  room.shoe.low = true;
+  room.start(p[0].id);
+  assert.equal(room.shoe.shuffles, 2); // vid matchstart och före rundan
+  assert.ok(room.view(p[0].id).reshuffled);
+});

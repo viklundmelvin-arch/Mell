@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0F172A">
+  <title>Blackjack med kompisar</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230F172A'/><path d='M16 5c4 5 9 8 9 13a5 5 0 0 1-8 4l2 5h-6l2-5a5 5 0 0 1-8-4c0-5 5-8 9-13z' fill='%23fff'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Sora:wght@600;700;800&display=swap">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="offline" class="offline" role="status" hidden>Anslutningen bröts. Försöker igen …</div>
+  <div id="toast" class="toast" role="alert" hidden></div>
+
+  <main id="home" class="page" hidden>
+    <h1>Blackjack med kompisar</h1>
+    <p class="lead">Alla spelar mot samma dealer. Flest marker när sista rundan är slut vinner.</p>
+    <button id="resume" class="btn wide" type="button" hidden></button>
+    <form id="homeForm" novalidate>
+      <label for="name">Ditt namn</label>
+      <input id="name" maxlength="12" autocomplete="nickname" enterkeyhint="done">
+      <div id="joinBox" class="join">
+        <label for="code">Rumskod</label>
+        <div class="join-row">
+          <input id="code" class="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
+          <button id="joinBtn" class="btn primary" type="submit">Gå med</button>
+        </div>
+      </div>
+      <p class="or">Har du ingen kod?</p>
+      <button id="createBtn" class="btn wide" type="button">Skapa rum</button>
+    </form>
+    <p class="fine">Bara låtsasmarker. Inga riktiga pengar.</p>
+  </main>
+
+  <main id="lobby" class="page" hidden>
+    <h1>Rum <span id="lobbyCode" class="code"></span></h1>
+    <label for="link">Skicka länken till kompisarna</label>
+    <div class="join-row">
+      <input id="link" readonly>
+      <button id="share" class="btn" type="button">Dela länk</button>
+    </div>
+    <h2 id="lobbyCount"></h2>
+    <ul id="lobbyList" class="people"></ul>
+    <fieldset id="rounds" class="rounds">
+      <legend>Antal rundor</legend>
+      <button type="button" class="btn" data-rounds="5">5</button>
+      <button type="button" class="btn" data-rounds="10">10</button>
+      <button type="button" class="btn" data-rounds="20">20</button>
+    </fieldset>
+    <button id="start" class="btn primary wide" type="button">Starta matchen</button>
+    <p id="lobbyInfo" class="fine" role="status"></p>
+    <button class="btn quiet leave" type="button">Lämna rummet</button>
+  </main>
+
+  <main id="game" hidden>
+    <header class="top">
+      <h1 id="roundInfo"></h1>
+      <span class="room-code">Rum <b id="gameCode"></b></span>
+      <button class="btn quiet leave" type="button">Lämna</button>
+    </header>
+    <aside class="board" aria-label="Topplista"><h2>Topplista</h2><ol id="board"></ol></aside>
+    <section class="table" aria-label="Spelbord">
+      <div class="dealer">
+        <div class="dealer-head"><h2>Dealern</h2><span id="dealerValue" class="value"></span><p id="tableNote" class="note"></p></div>
+        <div id="dealerCards" class="cards big"></div>
+      </div>
+      <div id="seats" class="seats"></div>
+    </section>
+    <footer class="dock">
+      <div class="status-row"><p id="status" role="status"></p><span id="clock" class="clock" aria-hidden="true"></span></div>
+      <div class="bar" aria-hidden="true"><i id="bar"></i></div>
+      <div id="betBox" class="bet-box" hidden>
+        <div class="bet-line">
+          <button type="button" class="btn step" id="betDown" aria-label="Sänk insatsen med 10">−</button>
+          <input type="range" id="betRange" aria-label="Insats">
+          <button type="button" class="btn step" id="betUp" aria-label="Höj insatsen med 10">+</button>
+        </div>
+        <button type="button" id="betGo" class="btn primary wide"></button>
+      </div>
+      <div id="actions" class="actions" hidden>
+        <button type="button" class="btn primary" data-action="hit">Ta kort</button>
+        <button type="button" class="btn primary" data-action="stand">Stanna</button>
+        <button type="button" class="btn" data-action="double">Dubbla</button>
+        <button type="button" class="btn" data-action="split">Dela</button>
+      </div>
+      <div id="reactions" class="reactions" role="group" aria-label="Reaktioner"></div>
+    </footer>
+  </main>
+
+  <main id="finished" class="page" hidden>
+    <h1 id="winner"></h1>
+    <ol id="podium" class="podium"></ol>
+    <ol id="finalList" class="people"></ol>
+    <button id="again" class="btn primary wide" type="button">Spela igen</button>
+    <p id="againInfo" class="fine" role="status"></p>
+    <button class="btn quiet leave" type="button">Lämna rummet</button>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
