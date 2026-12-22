@@ -42,10 +42,12 @@ const dealerPeeks = (upcard) => cardValue(upcard.rank) >= 10;
 // Stannar på alla 17, även mjuk 17
 const dealerShouldDraw = (cards) => handValue(cards).value < 17;
 
-const maxBet = (balance) => Math.max(0, Math.min(MAX_BET, Math.floor(balance / BET_STEP) * BET_STEP));
+// L = bordets gränser. Insatser görs alltid i steg om minsta insatsen.
+const DEFAULT_LIMITS = { min: MIN_BET, max: MAX_BET, side: 100 };
+const maxBet = (balance, L = DEFAULT_LIMITS) => Math.max(0, Math.min(L.max, Math.floor(balance / L.min) * L.min));
 
-function isValidBet(amount, balance) {
-  return Number.isInteger(amount) && amount >= MIN_BET && amount % BET_STEP === 0 && amount <= maxBet(balance);
+function isValidBet(amount, balance, L = DEFAULT_LIMITS) {
+  return Number.isInteger(amount) && amount >= L.min && amount % L.min === 0 && amount <= maxBet(balance, L);
 }
 
 // hand: { cards, bet, done, fromSplit }, hasSplit: spelaren har redan delat den här rundan
@@ -76,16 +78,15 @@ function settleHand(hand, dealerCards) {
 }
 
 // ---------- sidospel ----------
-const MAX_SIDE = 100;
 const isRed = (c) => c.suit === 'H' || c.suit === 'D';
-const isValidSide = (n) => n === 0 || (Number.isInteger(n) && n >= MIN_BET && n <= MAX_SIDE && n % BET_STEP === 0);
+const isValidSide = (n, L = DEFAULT_LIMITS) => n === 0 || (Number.isInteger(n) && n >= L.min && n <= L.side && n % L.min === 0);
 
 // Spelarens två första kort. odds = vinst per satsad mark
 function perfectPairs([a, b]) {
   if (a.rank !== b.rank) return null;
-  if (a.suit === b.suit) return { name: 'Perfekt par', odds: 25 };
-  if (isRed(a) === isRed(b)) return { name: 'Färgat par', odds: 12 };
-  return { name: 'Blandat par', odds: 6 };
+  if (a.suit === b.suit) return { name: 'Perfect pair', odds: 25 };
+  if (isRed(a) === isRed(b)) return { name: 'Colored pair', odds: 12 };
+  return { name: 'Mixed pair', odds: 6 };
 }
 
 // 21+3: spelarens två kort och dealerns öppna kort
@@ -94,11 +95,11 @@ function twentyOnePlus3(cards) {
   const n = cards.map((c) => RANKS.indexOf(c.rank) + 1).sort((x, y) => x - y);
   const trips = n[0] === n[2];
   const straight = (n[1] === n[0] + 1 && n[2] === n[1] + 1) || (n[0] === 1 && n[1] === 12 && n[2] === 13);
-  if (trips && flush) return { name: 'Triss i färg', odds: 100 };
-  if (straight && flush) return { name: 'Färgstege', odds: 40 };
-  if (trips) return { name: 'Triss', odds: 30 };
-  if (straight) return { name: 'Stege', odds: 10 };
-  if (flush) return { name: 'Färg', odds: 5 };
+  if (trips && flush) return { name: 'Suited trips', odds: 100 };
+  if (straight && flush) return { name: 'Straight flush', odds: 40 };
+  if (trips) return { name: 'Three of a kind', odds: 30 };
+  if (straight) return { name: 'Straight', odds: 10 };
+  if (flush) return { name: 'Flush', odds: 5 };
   return null;
 }
 
@@ -136,6 +137,6 @@ class Shoe {
 module.exports = {
   RANKS, SUITS, DECKS, START_BALANCE, MIN_BET, MAX_BET, BET_STEP,
   cardValue, handValue, isBust, isBlackjack, dealerPeeks, dealerShouldDraw,
-  MAX_SIDE, isValidSide, perfectPairs, twentyOnePlus3,
+  isValidSide, perfectPairs, twentyOnePlus3,
   maxBet, isValidBet, legalActions, settleHand, Shoe,
 };

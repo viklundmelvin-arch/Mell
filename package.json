@@ -2,7 +2,7 @@
   "name": "blackjack-med-kompisar",
   "version": "1.0.0",
   "private": true,
-  "description": "Blackjack i realtid för 2–6 spelare med låtsasmarker",
+  "description": "Real-time blackjack for 2–6 players with play chips",
   "main": "server.js",
   "scripts": {
     "start": "node server.js",

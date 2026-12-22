@@ -6,7 +6,18 @@ const Avatar = require('../public/avatar');
 
 const MAX_PLAYERS = 6;
 const ROUND_CHOICES = [5, 10, 20];
-const MODES = [0, 2, 3, 4, 5, 6]; // 0 = öppet bord för 2–6, annars exakt antal (2 är 1v1)
+const TOURNAMENT = 1;
+const MODES = [0, TOURNAMENT, 2, 3, 4, 5, 6]; // 0 = öppet bord för 2–6, 1 = turnering, annars exakt antal (2 är 1v1)
+// Nivåer. Turneringen går upp en nivå varje gång någon åker ut.
+const STAKES = [
+  { name: 'Casual', min: 10, max: 100, side: 100, buyIn: 1000 },
+  { name: 'Regular', min: 100, max: 1000, side: 1000, buyIn: 10000 },
+  { name: 'High roller', min: 1000, max: 10000, side: 10000, buyIn: 100000 },
+  { name: 'VIP', min: 10000, max: 100000, side: 100000, buyIn: 1000000 },
+  { name: 'Legend', min: 100000, max: 1000000, side: 1000000, buyIn: 10000000 },
+];
+const STAGE_ROUNDS = 5;
+const FINAL_WINS = 2; // bäst av 3
 const BANK_MODES = [2, 3, 4]; // här är en av spelarna dealer, i tur och ordning
 const HOUSE_DEALERS = ['Viktor', 'Amira', 'Sofia', 'Leon', 'Estelle', 'Marco', 'Nadia', 'Oskar', 'Valentina', 'Hugo'];
 const DEFAULT_TIMINGS = {
@@ -18,6 +29,8 @@ const DEFAULT_TIMINGS = {
   draw: 1500, // kortet ska hinna landa och vändas innan nästa beslut
   dealer: 1900, // mellan dealerns kort
   side: 3500, // sidospelen visas
+  stage: 7500, // mellan två steg i turneringen
+  rebuy: 20000, // så länge väntar bordet på att någon köper in sig igen
   prompt: 8000, // spelare som är dealer trycker själv, annars går det vidare
   awayTurn: 1200, // paus innan en frånvarande spelare stannar, så att andra hinner se
   awayGrace: 4000, // en sidomladdning ska inte räknas som frånkoppling
@@ -29,11 +42,17 @@ class GameError extends Error {}
 const fail = (msg) => { throw new GameError(msg); };
 
 class Room {
-  constructor({ code, timings = {}, onChange = () => {}, shoe = new R.Shoe() }) {
+  constructor({ code, timings = {}, onChange = () => {}, stakes = null, shoe = new R.Shoe() }) {
     this.code = code;
     this.t = { ...DEFAULT_TIMINGS, ...timings };
     this.onChange = onChange;
     this.shoe = shoe;
+    this.level = 0;
+    this.stakes = stakes || STAKES[0];
+    this.stage = 0; // turneringens steg
+    this.final = false;
+    this.extra = 0;
+    this.lastOut = null;
     this.members = [];
     this.hostId = null;
     this.nextSeat = 1;
@@ -61,17 +80,17 @@ class Room {
   // ---------- medlemmar ----------
 
   static cleanName(raw) {
-    if (typeof raw !== 'string') fail('Skriv ett namn.');
+    if (typeof raw !== 'string') fail('Enter a name.');
     const name = raw.normalize('NFC').replace(/[\p{C}\s]+/gu, ' ').trim();
     const length = [...name].length;
-    if (length < 1 || length > 12) fail('Namnet ska ha 1–12 tecken.');
+    if (length < 1 || length > 12) fail('Names must be 1–12 characters.');
     return name;
   }
 
   freeName(rawName, self) {
     const name = Room.cleanName(rawName);
-    const key = name.toLocaleLowerCase('sv');
-    if (this.members.some((m) => m !== self && m.name.toLocaleLowerCase('sv') === key)) fail('Namnet är upptaget i rummet.');
+    const key = name.toLowerCase();
+    if (this.members.some((m) => m !== self && m.name.toLowerCase() === key)) fail('That name is taken in this room.');
     return name;
   }
 
@@ -83,7 +102,7 @@ class Room {
   }
 
   join(rawName, avatar) {
-    if (this.members.length >= MAX_PLAYERS) fail('Rummet är fullt.');
+    if (this.members.length >= MAX_PLAYERS) fail('The room is full.');
     const name = this.freeName(rawName);
     const member = {
       id: crypto.randomUUID(),
@@ -105,9 +124,9 @@ class Room {
 
   blankMatch(playing) {
     return {
-      playing, balance: R.START_BALANCE, out: false, outRound: 0, bet: 0, hands: [], hasSplit: false,
-      side: { pairs: 0, plus3: 0 }, sideResults: null, roundStart: R.START_BALANCE, roundNet: 0, history: [],
-      stats: { won: 0, lost: 0, push: 0, blackjacks: 0, best: 0, side: 0 },
+      playing, balance: this.stakes.buyIn, invested: this.stakes.buyIn, rebuys: 0, rebought: false, passed: false, eliminated: 0, wins: 0, out: false, outRound: 0, bet: 0, hands: [], hasSplit: false,
+      side: { pairs: 0, plus3: 0 }, sideResults: null, roundStart: this.stakes.buyIn, roundNet: 0, history: [],
+      stats: { won: 0, lost: 0, push: 0, blackjacks: 0, best: 0, side: 0, rebuys: 0 },
     };
   }
 
@@ -118,7 +137,10 @@ class Room {
   active() { return this.members.filter((m) => m.playing && !m.out); }
   bank() { return this.bankId ? this.get(this.bankId) : null; }
   bettors() { return this.active().filter((m) => m.id !== this.bankId); }
-  needed() { return BANK_MODES.includes(this.mode) ? 2 : 1; }
+  bankGame() { return this.final || BANK_MODES.includes(this.mode); }
+  needed() { return this.bankGame() ? 2 : 1; }
+  alive() { return this.members.filter((m) => m.playing && !m.eliminated && !m.left); }
+  net(m) { return this.total(m) - m.invested; }
 
   disconnect(id) {
     const m = this.get(id);
@@ -155,6 +177,7 @@ class Room {
     if (this.phase === 'betting') this.checkBets();
     else if (this.phase === 'playing' && this.turn.playerId === m.id && !this.busy) this.armTurn();
     if (this.prompt && this.bankId === m.id) this.runPrompt();
+    this.checkRebuy();
     this.changed();
   }
 
@@ -181,6 +204,7 @@ class Room {
       if (this.active().length < this.needed() || m.id === this.bankId) this.beginRound(true);
       else this.checkBets();
     }
+    this.checkRebuy();
     if (this.phase !== 'between') this.changed();
   }
 
@@ -197,48 +221,64 @@ class Room {
   // ---------- matchen ----------
 
   requireHost(id) {
-    if (id !== this.hostId) fail('Bara värden kan göra det.');
+    if (id !== this.hostId) fail('Only the host can do that.');
   }
 
   setRounds(id, rounds) {
     this.requireHost(id);
-    if (this.phase !== 'lobby') fail('Matchen har redan startat.');
-    if (!ROUND_CHOICES.includes(rounds)) fail('Välj 5, 10 eller 20 rundor.');
+    if (this.phase !== 'lobby') fail('The match has already started.');
+    if (!ROUND_CHOICES.includes(rounds)) fail('Choose 5, 10 or 20 rounds.');
     this.totalRounds = rounds;
     this.changed();
   }
 
   setMode(id, mode) {
     this.requireHost(id);
-    if (this.phase !== 'lobby') fail('Matchen har redan startat.');
-    if (!MODES.includes(mode)) fail('Okänt spelläge.');
+    if (this.phase !== 'lobby') fail('The match has already started.');
+    if (!MODES.includes(mode)) fail('Unknown game mode.');
     this.mode = mode;
+    this.changed();
+  }
+
+  setStakes(id, level) {
+    this.requireHost(id);
+    if (this.phase !== 'lobby') fail('The match has already started.');
+    if (!Number.isInteger(level) || !STAKES[level]) fail('Unknown stakes.');
+    this.level = level;
+    this.stakes = STAKES[level];
     this.changed();
   }
 
   // De som får plats vid bordet i nästa match. Resten tittar på.
   lineup() {
-    return this.mode ? this.members.filter((m) => m.connected).slice(0, this.mode) : this.members;
+    return this.mode > TOURNAMENT ? this.members.filter((m) => m.connected).slice(0, this.mode) : this.members;
   }
 
   start(id) {
     this.requireHost(id);
-    if (this.phase !== 'lobby') fail('Matchen har redan startat.');
-    const need = this.mode || 2;
-    if (this.members.filter((m) => m.connected).length < need) fail(`Ni måste vara minst ${need} spelare.`);
+    if (this.phase !== 'lobby') fail('The match has already started.');
+    const need = Math.max(2, this.mode);
+    if (this.members.filter((m) => m.connected).length < need) fail(`You need at least ${need} players.`);
     const lineup = this.lineup();
     for (const m of this.members) Object.assign(m, this.blankMatch(lineup.includes(m)));
     this.round = 0;
     this.lastBankSeat = 0;
     this.houseUntil = 0;
     this.shoe.shuffle();
-    this.beginRound();
+    this.stage = 0;
+    this.final = false;
+    this.lastOut = null;
+    if (this.mode === TOURNAMENT) this.startStage();
+    else this.beginRound();
   }
 
   playAgain(id) {
     this.requireHost(id);
-    if (this.phase !== 'finished') fail('Matchen är inte slut.');
+    if (this.phase !== 'finished') fail('The match is not over.');
     for (const m of this.members.filter((x) => x.longGone)) this.remove(m);
+    if (this.mode === TOURNAMENT) this.stakes = STAKES[this.level];
+    this.final = false;
+    this.stage = 0;
     for (const m of this.members) Object.assign(m, this.blankMatch(false));
     this.phase = 'lobby';
     this.round = 0;
@@ -247,16 +287,33 @@ class Room {
 
   // redo: dealern lämnade innan korten delats ut, så rundan börjar om med en ny
   beginRound(redo = false) {
-    for (const m of this.active()) {
+    for (const m of this.members) {
       m.balance += m.bet && !m.hands.length ? m.bet + m.side.pairs + m.side.plus3 : 0;
       Object.assign(m, { bet: 0, hands: [], hasSplit: false, side: { pairs: 0, plus3: 0 }, sideResults: null });
     }
     if (redo) this.round--;
     this.phase = 'between';
     for (const m of this.members.filter((x) => x.left)) this.remove(m);
-    const active = this.active();
-    if (active.length < this.needed() || this.round >= this.totalRounds) return this.finish();
+    for (const m of this.members) if (m.rebought) this.seatAgain(m);
+    if (this.stage) {
+      if (this.alive().length < 2) return this.finish();
+      if (this.alive().length === 2 && !this.final) return this.startStage(); // någon har lämnat
+      if (this.final) {
+        if (this.alive().some((m) => m.wins >= FINAL_WINS)) return this.finish();
+        if (this.replay) this.round--; // en push räknas inte
+      } else if (this.round >= this.totalRounds) return this.endStage();
+    } else if (this.round >= this.totalRounds) return this.finish();
+    if (this.active().length < this.needed()) {
+      if (!this.rebuyClosed && this.canStillRebuy()) return this.waitForRebuy();
+      return this.stage ? this.endStage() : this.finish();
+    }
+    this.dealRound();
+  }
 
+  dealRound() {
+    const active = this.active();
+    this.rebuyClosed = false;
+    this.replay = false;
     this.round++;
     this.seq++;
     this.reshuffled = this.shoe.needsShuffle();
@@ -268,12 +325,106 @@ class Room {
     this.pickDealer(active);
     for (const m of active) Object.assign(m, { roundStart: m.balance, roundNet: 0 });
     this.phase = 'betting';
-    this.after(this.t.bet, () => this.closeBets(), true);
+    if (this.final) {
+      // I finalen gäller bara vem som vinner handen, så insatsen är lika varje gång
+      this.bettors().forEach((m) => this.placeBet(m, this.betMax(m)));
+      this.after(this.t.deal * 1.6, () => this.closeBets());
+    } else this.after(this.t.bet, () => this.closeBets(), true);
     this.changed();
   }
 
+  // ---------- nytt inköp ----------
+
+  mayRebuy(m) {
+    return m.playing && m.out && !m.eliminated && !m.rebought && !m.left && !this.final && !['lobby', 'finished', 'stage'].includes(this.phase) &&
+      !(this.phase === 'results' && this.round >= this.totalRounds);
+  }
+
+  canStillRebuy() { return this.members.some((m) => m.playing && m.out && !m.eliminated && !m.left && !m.away && !m.passed); }
+
+  seatAgain(m) {
+    Object.assign(m, { out: false, outRound: 0, rebought: false, passed: false, bet: 0, hands: [], sideResults: null, side: { pairs: 0, plus3: 0 }, roundStart: m.balance, roundNet: 0 });
+  }
+
+  rebuy(id) {
+    const m = this.get(id);
+    if (!m || !this.mayRebuy(m)) fail('You cannot rebuy right now.');
+    m.balance += this.stakes.buyIn;
+    m.invested += this.stakes.buyIn;
+    m.rebuys++;
+    m.stats.rebuys++;
+    m.rebought = true; // sitter med från nästa runda
+    if (this.phase === 'betting') this.seatAgain(m);
+    else if (this.phase === 'rebuy') return this.beginRound();
+    this.changed();
+  }
+
+  sitOut(id) {
+    const m = this.get(id);
+    if (!m || this.phase !== 'rebuy' || !m.out) return;
+    m.passed = true;
+    this.checkRebuy();
+    this.changed();
+  }
+
+  waitForRebuy() {
+    this.phase = 'rebuy';
+    this.turn = null;
+    this.bankId = null;
+    this.dealer = { cards: [], revealed: false };
+    this.after(this.t.rebuy, () => this.closeRebuy(), true);
+    this.changed();
+  }
+
+  checkRebuy() { if (this.phase === 'rebuy' && !this.canStillRebuy()) this.closeRebuy(); }
+
+  closeRebuy() {
+    this.rebuyClosed = true;
+    this.beginRound();
+  }
+
+  // ---------- turneringen ----------
+
+  // Alla som är kvar får en ny, större stapel. När två är kvar är det final.
+  startStage() {
+    const alive = this.alive();
+    const leader = this.stage ? [...alive].sort((a, b) => this.net(b) - this.net(a))[0] : alive[crypto.randomInt(alive.length)];
+    this.stage++;
+    this.stakes = STAKES[Math.min(this.level + this.stage - 1, STAKES.length - 1)];
+    this.final = alive.length === 2;
+    for (const m of alive) {
+      Object.assign(m, { balance: this.stakes.buyIn, invested: this.stakes.buyIn, rebuys: 0, wins: 0, passed: false, history: [] });
+      this.seatAgain(m);
+    }
+    this.round = this.extra = this.houseUntil = 0;
+    this.replay = false;
+    this.totalRounds = this.final ? 3 : STAGE_ROUNDS;
+    this.lastBankSeat = leader.seat - 1; // den som ledde är dealer först i finalen
+    this.bankId = this.turn = this.house = null;
+    this.dealer = { cards: [], revealed: false };
+    this.phase = 'stage';
+    this.after(this.t.stage, () => this.beginRound(), true);
+    this.changed();
+  }
+
+  endStage() {
+    const alive = this.alive().sort((a, b) => this.net(b) - this.net(a) || (b.outRound || 999) - (a.outRound || 999));
+    const last = alive.at(-1);
+    const tied = alive.filter((m) => this.net(m) === this.net(last) && m.outRound === last.outRound);
+    // Lika i botten: en runda till, högst tre. Därefter får lotten avgöra.
+    if (tied.length > 1 && this.extra < 3 && tied.some((m) => !m.out)) {
+      this.extra++;
+      this.totalRounds = this.round + 1;
+      return this.dealRound();
+    }
+    const loser = tied[crypto.randomInt(tied.length)];
+    Object.assign(loser, { eliminated: this.stage, out: true, bet: 0, hands: [] });
+    this.lastOut = { id: loser.id, name: loser.name, avatar: loser.avatar, place: alive.length };
+    this.startStage();
+  }
+
   pickDealer(active) {
-    if (BANK_MODES.includes(this.mode)) {
+    if (this.bankGame()) {
       const next = active.find((m) => m.seat > this.lastBankSeat) || active[0];
       this.lastBankSeat = next.seat;
       this.newDealer = this.bankId !== next.id;
@@ -293,19 +444,19 @@ class Room {
 
   // I spelarledda lägen får insatsen inte vara större än att dealern kan betala
   betMax(m) {
-    const own = R.maxBet(m.balance);
+    const own = R.maxBet(m.balance, this.stakes);
     const bank = this.bank();
     if (!bank) return own;
-    return Math.min(own, Math.max(R.MIN_BET, R.maxBet(bank.balance / this.bettors().length)));
+    return Math.min(own, Math.max(this.stakes.min, R.maxBet(bank.balance / this.bettors().length, this.stakes)));
   }
 
   bet(id, amount, pairs = 0, plus3 = 0) {
     const m = this.get(id);
-    if (id === this.bankId) fail('Du är dealer den här rundan.');
-    if (this.phase !== 'betting' || !m?.playing || m.out) fail('Du kan inte satsa just nu.');
-    if (m.bet) fail('Du har redan satsat.');
-    if (!R.isValidBet(amount, m.balance) || amount > this.betMax(m)) fail('Ogiltig insats.');
-    if (!R.isValidSide(pairs) || !R.isValidSide(plus3) || amount + pairs + plus3 > m.balance) fail('Ogiltigt sidospel.');
+    if (id === this.bankId) fail('You are the dealer this round.');
+    if (this.phase !== 'betting' || !m?.playing || m.out) fail('You cannot bet right now.');
+    if (m.bet) fail('You have already bet.');
+    if (!R.isValidBet(amount, m.balance, this.stakes) || amount > this.betMax(m)) fail('Invalid bet.');
+    if (!R.isValidSide(pairs, this.stakes) || !R.isValidSide(plus3, this.stakes) || amount + pairs + plus3 > m.balance) fail('Invalid side bet.');
     this.placeBet(m, amount, pairs, plus3);
     this.checkBets();
     this.changed();
@@ -339,14 +490,14 @@ class Room {
   }
 
   dealerAct(id) {
-    if (id !== this.bankId) fail('Du är inte dealer.');
+    if (id !== this.bankId) fail('You are not the dealer.');
     if (this.prompt) this.runPrompt();
   }
 
   closeBets() {
     const players = this.bettors();
     for (const m of players) {
-      if (!m.bet) this.placeBet(m, R.MIN_BET);
+      if (!m.bet) this.placeBet(m, this.stakes.min);
       m.hands = [this.newHand([], m.bet)];
     }
     // Platserna räknas från höger, så korten delas alltid ut från höger till vänster
@@ -439,11 +590,11 @@ class Room {
   }
 
   act(id, action, seq) {
-    if (this.phase !== 'playing' || this.turn.playerId !== id) fail('Det är inte din tur.');
+    if (this.phase !== 'playing' || this.turn.playerId !== id) fail('It is not your turn.');
     if (seq !== this.seq || this.busy) return; // gammalt klick, till exempel dubbeltryck
     const m = this.get(id);
     if (!R.legalActions(m.hands[this.turn.handIndex], m.balance, m.hasSplit).includes(action)) {
-      fail('Det valet är inte tillåtet.');
+      fail('That move is not allowed.');
     }
     this.play(action);
   }
@@ -464,14 +615,34 @@ class Room {
     } else if (action === 'split') {
       m.balance -= hand.bet;
       m.hasSplit = true;
-      m.hands = hand.cards.map((c) => this.newHand([c, this.shoe.draw()], hand.bet, true));
-      if (hand.cards[0].rank === 'A') m.hands.forEach((h) => { h.done = true; });
+      m.hands = hand.cards.map((c) => this.newHand([c], hand.bet, true));
+      return this.dealSplit(m);
     }
     // 21 eller mer: det finns inget kvar att välja
     for (const h of m.hands) if (R.handValue(h.cards).value >= 21) h.done = true;
     if (action === 'stand') return this.nextTurn();
     this.busy = true;
-    this.after(action === 'split' ? this.t.draw * 1.4 : this.t.draw, () => { this.busy = false; this.nextTurn(); });
+    this.after(this.t.draw, () => { this.busy = false; this.nextTurn(); });
+    this.changed();
+  }
+
+  // Paret glider isär, sedan delas ett kort i taget ut precis som i den vanliga utdelningen
+  dealSplit(m) {
+    this.busy = true;
+    const waiting = [...m.hands];
+    const aces = m.hands[0].cards[0].rank === 'A';
+    const step = () => {
+      const h = waiting.shift();
+      if (!h) {
+        this.busy = false;
+        return this.nextTurn();
+      }
+      h.cards.push(this.shoe.draw());
+      if (aces || R.handValue(h.cards).value >= 21) h.done = true;
+      this.after(waiting.length ? this.t.deal : this.t.draw, step);
+      this.changed();
+    };
+    this.after(this.t.deal * 0.7, step);
     this.changed();
   }
 
@@ -529,14 +700,23 @@ class Room {
       m.stats.best = Math.max(m.stats.best, m.roundNet);
       m.history.push(key);
       // Blackjack 3:2 på udda tiotal kan ge ett saldo på 5, och det räcker inte till en insats
-      if (m.balance < R.MIN_BET) {
+      if (m.balance < this.stakes.min) {
         m.out = true;
         m.outRound = this.round;
       }
     }
+    if (this.final) this.scoreFinal();
     this.phase = 'results';
     this.after(this.t.results, () => this.beginRound(), true);
     this.changed();
+  }
+
+  scoreFinal() {
+    const player = this.get(this.order[0]);
+    const net = player.hands.reduce((sum, h) => sum + Math.sign(h.result.net) * h.bet, 0);
+    this.replay = net === 0;
+    if (net > 0) player.wins++;
+    else if (net < 0) this.bank().wins++;
   }
 
   finish() {
@@ -574,14 +754,25 @@ class Room {
   }
 
   standings() {
+    // Nya inköp räknas bort, annars skulle det löna sig att åka ut
     const list = this.members.filter((m) => m.playing && !m.left)
-      .map((m) => ({ id: m.id, name: m.name, chips: this.total(m), out: m.out, outRound: m.outRound, avatar: m.avatar, stats: m.stats, history: m.history.slice(-6) }))
-      .sort((a, b) => b.chips - a.chips || b.outRound - a.outRound);
+      .map((m) => ({
+        id: m.id, name: m.name, chips: this.total(m), net: this.net(m), out: m.out && !m.rebought, outRound: m.outRound, avatar: m.avatar,
+        stats: m.stats, history: m.history.slice(-6), rebuys: m.rebuys, eliminated: m.eliminated, wins: m.wins,
+      }))
+      .sort((a, b) => (b.eliminated || 99) - (a.eliminated || 99) || b.wins - a.wins || b.net - a.net || b.outRound - a.outRound);
     list.forEach((p, i) => {
       const prev = list[i - 1];
-      p.place = prev && prev.chips === p.chips && prev.outRound === p.outRound ? prev.place : i + 1;
+      const same = prev && !p.eliminated && !prev.eliminated && prev.wins === p.wins && prev.net === p.net && prev.outRound === p.outRound;
+      p.place = same ? prev.place : i + 1;
     });
     return list.map(({ outRound, ...p }) => p);
+  }
+
+  // Vad turneringen kommer att innehålla med dem som är här nu
+  ladder() {
+    const n = this.members.length;
+    return Array.from({ length: Math.max(1, n - 1) }, (_, i) => ({ players: Math.max(2, n - i), ...STAKES[Math.min(this.level + i, STAKES.length - 1)] }));
   }
 
   // Det enda som lämnar servern. Dolda kort skickas bara som { id, hidden: true }.
@@ -597,6 +788,12 @@ class Room {
       round: this.round,
       totalRounds: this.totalRounds,
       mode: this.mode,
+      stakes: this.stakes,
+      level: this.level,
+      levels: this.phase === 'lobby' ? STAKES : null,
+      ladder: this.phase === 'lobby' && this.mode === TOURNAMENT ? this.ladder() : null,
+      tournament: this.stage ? { stage: this.stage, final: this.final, left: this.alive().length, tie: this.extra > 0, lastOut: this.lastOut, replay: !!this.replay } : null,
+      rebuy: me && this.mayRebuy(me) ? { cost: this.stakes.buyIn, canPass: this.phase === 'rebuy' && !me.passed } : null,
       lineup: this.phase === 'lobby' ? this.lineup().map((m) => m.id) : [],
       hostId: this.hostId,
       you: forId,
@@ -609,9 +806,9 @@ class Room {
       bankId: this.bankId,
       prompt: this.prompt && { type: this.prompt, mine: forId === this.bankId },
       actions: myTurn && !this.busy ? R.legalActions(me.hands[this.turn.handIndex], me.balance, me.hasSplit) : [],
-      betLimits: canBet ? { min: R.MIN_BET, max: this.betMax(me), step: R.BET_STEP, side: R.MAX_SIDE, balance: me.balance } : null,
+      betLimits: canBet ? { min: this.stakes.min, max: this.betMax(me), side: this.stakes.side, balance: me.balance } : null,
       dealer: {
-        name: bank ? bank.name : this.house?.name || 'Dealern',
+        name: bank ? bank.name : this.house?.name || 'Dealer',
         avatar: bank ? bank.avatar : this.house?.avatar || null,
         isNew: this.newDealer,
         cards: this.dealer.cards.map((c, i) => (this.dealer.revealed || i !== 1 ? c : { id: c.id, hidden: true })),
@@ -628,6 +825,9 @@ class Room {
         connected: m.connected,
         playing: m.playing,
         out: m.out,
+        rebought: m.rebought,
+        eliminated: m.eliminated,
+        wins: m.wins,
         balance: m.balance,
         bet: m.hands.length ? m.hands.reduce((s, h) => s + h.bet, 0) : m.bet,
         hands: m.hands.map((h) => ({
@@ -645,4 +845,4 @@ class Room {
   }
 }
 
-module.exports = { Room, GameError, MAX_PLAYERS, ROUND_CHOICES, MODES, HOUSE_DEALERS, DEFAULT_TIMINGS };
+module.exports = { Room, GameError, MAX_PLAYERS, ROUND_CHOICES, MODES, STAKES, TOURNAMENT, HOUSE_DEALERS, DEFAULT_TIMINGS };

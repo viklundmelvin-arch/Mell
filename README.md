@@ -1,68 +1,77 @@
-# Blackjack med kompisar
+# Blackjack with friends
 
-Blackjack i realtid för 2–6 spelare. Bara låtsasmarker.
+Real-time blackjack for 2–6 players. Play chips only.
 
-- **Duell, Trekamp och Fyrkamp** (1v1, 1v1v1, 1v1v1v1): en av er är dealer och de andra spelar mot den. Rollen går vidare varje runda.
-- **Casinobord** (2–6 spelare): alla spelar mot husets dealer, som byts ut då och då.
+- **Tournament** (2–6 players): five rounds per stage, then the player in last place is out. Everyone left gets a new, ten times bigger stack. The last two play a best of 3 final where they take turns as dealer.
+- **Duel, Three-way and Four-way** (1v1, 1v1v1, 1v1v1v1): one of you is the dealer and the others play against them. The role moves on every round.
+- **Casino table** (2–6 players): everyone plays the house dealer, who is replaced now and then.
 
-## Kör på din dator
+## Stakes
 
-Du behöver [Node.js](https://nodejs.org) 20 eller senare. Öppna en terminal i mappen och kör:
+| Level | Bets | Buy-in |
+| --- | --- | --- |
+| Casual | 10–100 | 1,000 |
+| Regular | 100–1,000 | 10,000 |
+| High roller | 1,000–10,000 | 100,000 |
+| VIP | 10,000–100,000 | 1,000,000 |
+| Legend | 100,000–1,000,000 | 10,000,000 |
+
+A tournament starts at the level the host picks and moves up one level per stage, up to Legend.
+
+## Run it on your computer
+
+You need [Node.js](https://nodejs.org) 20 or later. Open a terminal in the folder and run:
 
 ```
 npm install
 npm start
 ```
 
-Öppna sedan http://localhost:3000.
+Then open http://localhost:3000.
 
-**Kompisar på samma wifi:** terminalen skriver också ut en adress som `http://192.168.x.x:3000`. Öppna den själv innan du delar länken, annars pekar länken på `localhost` och fungerar bara hos dig. Frågar Windows om brandväggen, tillåt privata nätverk.
+**Friends on the same wifi:** the terminal also prints an address like `http://192.168.x.x:3000`. Open that one yourself before you share the link, otherwise the link points to `localhost` and only works for you. If Windows asks about the firewall, allow private networks.
 
-## Lägg upp spelet gratis på nätet (Render)
+## Host it for free (Render)
 
-1. Skapa ett tomt repo på [github.com](https://github.com/new) och ladda upp allt i mappen **utom** `node_modules`.
-2. Logga in på [render.com](https://render.com) med GitHub-kontot.
-3. Välj **New > Web Service**, sedan **Git Provider**, och välj ditt repo.
-4. Fyll i:
+1. Create an empty repo on [github.com](https://github.com/new) and upload everything in the folder **except** `node_modules`.
+2. Sign in to [render.com](https://render.com) with your GitHub account.
+3. Choose **New > Web Service**, then **Git Provider**, and pick your repo.
+4. Fill in:
    - Language: `Node`
-   - Region: `Frankfurt` (närmast Sverige)
+   - Region: `Frankfurt` (closest to Sweden)
    - Build Command: `npm install`
    - Start Command: `npm start`
    - Plan: **Free**
-5. Klicka på **Deploy web service**. När det är klart får du en adress som slutar på `.onrender.com`. Öppna den, skapa ett rum och skicka länken.
+5. Click **Deploy web service**. When it is done you get an address ending in `.onrender.com`.
 
-Bra att veta om gratisplanen:
+About the free plan: the server falls asleep after 15 minutes without traffic, and the next visit takes about a minute. Games are only kept in memory, so rooms disappear if the server restarts.
 
-- Servern somnar efter 15 minuter utan trafik. Nästa besök tar ungefär en minut.
-- Spelet sparas bara i minnet. Startar servern om försvinner rummen.
-
-## Tester
+## Tests
 
 ```
 npm test
 ```
 
-## Så har reglerna tolkats
+## How the rules work
 
-- Man åker ut när saldot är under 10, eftersom det är lägsta insatsen. Blackjack 3:2 på till exempel 10 ger 15, så ett saldo kan sluta på 5.
-- "Samma valör" betyder samma kort: kung och kung går att dela, men inte kung och dam.
-- En hand som når 21 stannar automatiskt.
-- Dealern vänder sitt kort men drar inga fler om ingen hand återstår att slå.
-- Ett avbrott på under 4 sekunder, till exempel en omladdad sida, räknas inte som frånkoppling. Värdskapet flyttas efter 30 sekunder, eller direkt om värden lämnar.
-- **En av er är dealer:** dealern följer samma regler som huset (drar till 16, stannar på 17) men trycker själv på knapparna. Dröjer hen i 8 sekunder sker det automatiskt.
-- Då byter markerna ägare. Dealern får det spelarna förlorar och betalar det de vinner, men aldrig mer än hen har. Därför är högsta insatsen då också begränsad av dealerns saldo.
-- Lämnar dealern innan korten är utdelade får alla tillbaka insatserna och nästa spelare blir dealer. Lämnar hen senare spelas rundan klart automatiskt.
-- Korten delas alltid ut från höger till vänster, och spelaren längst till höger börjar.
-- **Sidospel** kostar 10–100 var och avgörs direkt efter utdelningen. Perfect Pairs betalar 25:1 (samma kort och färg), 12:1 (båda röda eller svarta) och 6:1 (blandat). 21+3 räknas på dina två kort och dealerns öppna: triss i färg 100:1, färgstege 40:1, triss 30:1, stege 10:1, färg 5:1. Bara den högsta raden som passar betalas.
-- Takten på utdelningen ändras med `deal`, `draw` och `dealer` överst i `game/room.js` (millisekunder).
-- Åskådare räknas in i rummets 6 platser.
-- Spelläget (1v1, 1v1v1 och så vidare) bestämmer hur många som spelar. De som gick med först får platserna, resten tittar på. Casinobordet tar med alla.
+- **Rebuy:** you are out when you cannot cover the smallest bet. You can then buy in again, as many times as you like, and you are back from the next round. The leaderboard counts chips minus everything you bought in for, so going broke never pays off. If the table is short of players it waits 20 seconds for a rebuy. There are no rebuys after the last round, or in the final.
+- **Tournament ties:** if players are tied for last place, one more round is played, three at most. After that a random draw decides.
+- **The final:** both hands use the same fixed bet and there are no side bets. The first to win two hands wins. A push is played again. The leader of the previous stage deals first.
+- **One of you is the dealer:** the dealer follows house rules (draws to 16, stands on 17) but presses the buttons. After 8 seconds it happens automatically. Chips change hands between the players, so the dealer never pays out more than they have, and the highest bet depends on their balance.
+- If the dealer leaves before the cards are dealt, all bets are returned and the next player deals.
+- Cards are always dealt from right to left, and the player furthest to the right starts.
+- **Split:** same rank only (king and king, not king and queen), once per round. The pair is separated and each hand then gets its card one at a time. Split aces get one card each.
+- **Side bets** go from the smallest bet to the largest bet of the table and are settled right after the deal. Perfect Pairs pays 25:1, 12:1 and 6:1. 21+3 pays 100:1 for suited trips, 40:1 for a straight flush, 30:1 for three of a kind, 10:1 for a straight and 5:1 for a flush.
+- A hand that reaches 21 stands automatically. The dealer draws no more cards if there is no hand left to beat.
+- A break shorter than 4 seconds, such as a page reload, does not count as leaving. The host role moves on after 30 seconds, or at once if the host leaves.
+- Spectators count towards the 6 places in a room.
+- The pace is set with `deal`, `draw` and `dealer` at the top of `game/room.js` (milliseconds).
 
-## Filer
+## Files
 
-- `game/rules.js` – kortvärden, tillåtna val och utbetalningar
-- `game/room.js` – rum, turordning, tidsgränser och vad varje spelare får se
-- `server.js` – webbserver och Socket.IO
-- `public/` – det som visas i webbläsaren (`avatar.js` ritar avatarerna, `sound.js` spelar ljuden)
-- `public/ljud/` – inspelade kort- och markerljud från [Kenney](https://kenney.nl) (Casino Audio, CC0)
-- `test/` – automatiska tester
+- `game/rules.js` – card values, legal moves and payouts
+- `game/room.js` – rooms, stakes, turns, rebuys, the tournament, and what each player may see
+- `server.js` – web server, Socket.IO and chat
+- `public/` – what the browser shows (`avatar.js` draws the avatars, `sound.js` plays the sounds)
+- `public/ljud/` – recorded card and chip sounds from [Kenney](https://kenney.nl) (Casino Audio, CC0)
+- `test/` – automated tests

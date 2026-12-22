@@ -65,6 +65,19 @@ input {
   display: grid; grid-template-columns: minmax(0, 1fr) 44px; column-gap: 4px; row-gap: 3px; align-content: start; text-align: left; color: var(--text); cursor: pointer; touch-action: manipulation;
   font: 400 14px/1.35 var(--body); padding: 12px 12px 13px; border-radius: 14px; border: 2px solid #1F7A4A; background: linear-gradient(170deg, #0C5A34, #063A20);
 }
+.mode.wide { grid-column: 1 / -1; border-color: var(--gold-dim); }
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; }
+.level { font: 400 14px/1.35 var(--body); color: var(--text); background: #1C2740; border: 1px solid #44526F; border-radius: 10px; padding: 10px 4px; cursor: pointer; text-align: center; }
+.level b, .level span, .level small { display: block; }
+.level b { font: 700 15px/1.3 var(--head); }
+.level span { font-weight: 700; color: var(--gold); }
+.level small { font-size: 13px; color: var(--muted); }
+.level[aria-pressed=true] { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold); }
+.level:disabled { cursor: default; }
+.level:disabled:not([aria-pressed=true]) { opacity: .5; }
+.ladder p { display: grid; grid-template-columns: 72px 1fr; column-gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.ladder b { grid-row: 1 / 3; align-self: center; color: var(--gold); }
+.ladder small { color: var(--muted); font-size: 14px; }
 .mode:hover:enabled { border-color: var(--gold); }
 .mode:active:enabled { transform: translateY(1px); }
 .mode b { grid-area: 1 / 1 / 2 / 3; font: 700 17px/1.2 var(--head); }
@@ -86,9 +99,9 @@ input {
   background: radial-gradient(circle, var(--c) 0 54%, #fff 56% 60%, transparent 62%), repeating-conic-gradient(from -10deg, #fff 0 20deg, var(--c) 20deg 60deg);
   box-shadow: 0 2px 3px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(0 0 0 / .35); color: #fff; font: 800 14px/1 var(--head);
 }
+.chip.c20 { --c: #15803D; }
 .chip.c50 { --c: #B91C1C; }
 .chip.c100 { --c: #18181B; }
-.chip.c500 { --c: #6D28D9; }
 button.chip { width: 46px; height: 46px; cursor: pointer; touch-action: manipulation; transition: transform .12s; }
 button.chip:hover:enabled { transform: translateY(-4px); }
 button.chip:disabled { opacity: .35; cursor: default; }
@@ -112,6 +125,8 @@ button.chip:disabled { opacity: .35; cursor: default; }
 .dots { display: none; gap: 3px; }
 .dots i { width: 7px; height: 7px; border-radius: 50%; background: #94A3B8; }
 .dots .won { background: #4ADE80; } .dots .lost { background: #F87171; }
+.board li small { color: var(--muted); font-size: 12px; }
+.board li.gone { opacity: .55; }
 .board .place { color: var(--muted); }
 .board li.first .place, .board li.first b { color: var(--gold); }
 .board li.me .nm { text-decoration: underline; text-underline-offset: 3px; }
@@ -171,7 +186,7 @@ button.chip:disabled { opacity: .35; cursor: default; }
 .side.miss { opacity: .3; }
 .side-res { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; font-size: 13px; font-weight: 700; }
 .side-res span { background: var(--gold); color: var(--navy); border-radius: 6px; padding: 1px 8px; white-space: nowrap; }
-.hands { display: flex; flex-wrap: wrap; gap: 8px 14px; }
+.hands { display: flex; flex-direction: row-reverse; justify-content: flex-end; flex-wrap: wrap; gap: 8px 14px; }
 .hands:empty { display: none; }
 .hand { border-radius: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .hand.now { outline: 2px solid var(--gold); outline-offset: 3px; }
@@ -228,6 +243,46 @@ button.chip:disabled { opacity: .35; cursor: default; }
 .banner.plus { border-color: var(--gold); } .banner.plus b { color: var(--gold); }
 .banner.minus { border-color: #F87171; } .banner.minus span { color: #FCA5A5; }
 @keyframes banner { from { opacity: 0; transform: scale(.6); } }
+
+/* Mellan turneringens steg */
+.stage { position: absolute; left: 50%; top: 50%; translate: -50% -50%; z-index: 5; width: min(440px, calc(100% - 20px)); text-align: center; padding: 20px 18px 22px; border-radius: 18px; background: rgb(6 12 22 / .95); border: 2px solid var(--gold); box-shadow: 0 18px 60px rgb(0 0 0 / .65); animation: banner .5s cubic-bezier(.2, 1.4, .4, 1) backwards; }
+.stage h2 { font-size: 34px; font-weight: 800; color: var(--gold); }
+.stage-out { display: flex; gap: 10px; align-items: center; justify-content: center; padding-bottom: 14px; margin-bottom: 14px; border-bottom: 1px solid var(--line); font-weight: 700; }
+.stage-out .avatar { filter: grayscale(1); }
+.stage-stack { font: 700 20px/1.4 var(--head); }
+.stage-vs { display: flex; gap: 12px; align-items: center; justify-content: center; margin: 12px 0; font: 700 18px/1.3 var(--head); }
+.stage-vs .avatar { --size: 62px; border: 3px solid var(--pc); }
+.stage-vs b { min-width: 0; overflow-wrap: anywhere; }
+.rebuy-box { display: flex; gap: 10px; }
+.rebuy-box .btn { flex: 1; }
+
+/* Chatt */
+.chat { position: fixed; z-index: 8; right: 10px; top: 52px; width: min(360px, calc(100vw - 20px)); height: min(440px, 46dvh); display: flex; flex-direction: column; background: var(--navy); border: 1px solid #44526F; border-radius: 16px; box-shadow: 0 18px 50px rgb(0 0 0 / .65); user-select: text; -webkit-user-select: text; }
+.chat header { display: flex; align-items: center; justify-content: space-between; padding: 4px 4px 0 16px; }
+.chat h2 { font-size: 17px; }
+.chat header .btn { min-height: 44px; width: 44px; padding: 0; }
+.chat ol, .board .chat ol { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 6px 14px; scrollbar-width: thin; }
+.chat li, .board .chat li { display: flex; flex-wrap: nowrap; gap: 8px; align-items: flex-start; padding: 0; border: 0; font-size: 15px; white-space: normal; }
+.chat li:first-child { margin-top: auto; }
+.chat li .avatar { --size: 26px; }
+.chat li p { min-width: 0; overflow-wrap: anywhere; line-height: 1.4; }
+.chat li b { display: block; font-size: 13px; color: #8FB8FF; }
+.chat li.mine b { color: var(--gold); }
+.chat li.empty { color: var(--muted); }
+.chat form { display: flex; gap: 8px; padding: 10px; }
+.chat form .btn { padding: 0 14px; min-height: 44px; }
+.chat input { height: 44px; }
+.chat.docked { position: static; width: auto; height: auto; flex: 1; min-height: 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; box-shadow: none; background: none; margin-top: 12px; }
+.chat.docked header { padding: 12px 0 0; }
+.chat.docked header .btn { display: none; }
+.chat.docked ol { padding-inline: 0; }
+.chat.docked form { padding: 8px 0 0; }
+.chat-btn { position: relative; }
+.chat-btn i { position: absolute; top: 0; right: -2px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 10px; background: var(--gold); color: var(--navy); font: 700 12px/20px var(--body); }
+.chat-fab { position: fixed; z-index: 7; right: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); width: 58px; height: 58px; border-radius: 50%; border: 1px solid #44526F; background: #1C2740; font-size: 25px; cursor: pointer; box-shadow: 0 8px 24px rgb(0 0 0 / .5); }
+.plate, .dealer-who { position: relative; }
+.say { position: absolute; z-index: 6; left: 0; bottom: calc(100% + 8px); width: max-content; max-width: 200px; padding: 7px 11px; border-radius: 12px 12px 12px 3px; background: #fff; color: var(--navy); font: 600 14px/1.35 var(--body); white-space: normal; overflow-wrap: anywhere; text-align: left; box-shadow: 0 6px 18px rgb(0 0 0 / .45); animation: banner .25s ease-out backwards; }
+.dealer-who .say { bottom: auto; top: calc(100% + 6px); border-radius: 3px 12px 12px 12px; }
 
 /* Avatarer */
 .avatar { display: block; flex: none; width: var(--size, 38px); height: var(--size, 38px); border-radius: 50%; overflow: hidden; background: #334155; }
@@ -311,7 +366,7 @@ button.chip:disabled { opacity: .35; cursor: default; }
 
 /* Halvmånebordet: spelarna i en båge runt dealern */
 @media (min-width: 900px) and (min-height: 540px) {
-  #game { height: 100dvh; grid-template: "top top" auto "table board" minmax(0, 1fr) "dock dock" auto / minmax(0, 1fr) 240px; }
+  #game { height: 100dvh; grid-template: "top top" auto "table board" minmax(0, 1fr) "dock dock" auto / minmax(0, 1fr) 280px; }
   .table { padding: 16px; margin: 0 8px 10px 20px; border-radius: 48px 48px 50% 50% / 48px 48px 44% 44%; }
   .felt {
     --card: clamp(52px, 9.6vh, 104px); display: flex; flex-direction: column; padding: 0 0 16px; border-radius: 34px 34px 50% 50% / 34px 34px 44% 44%;
@@ -322,7 +377,7 @@ button.chip:disabled { opacity: .35; cursor: default; }
   .cards.big { --card: inherit; }
   .dealer-hand { height: calc(var(--card) * 1.4); margin: 0; position: relative; }
   .dealer-hand .value { position: absolute; left: calc(50% + var(--card) * 1.25); }
-  .dealer-who { position: absolute; right: calc(50% + 130px); top: 34px; width: max-content; max-width: calc(50% - 190px); flex-direction: row-reverse; text-align: right; gap: 14px; }
+  .dealer-who { position: absolute; z-index: 3; right: calc(50% + 130px); top: 34px; width: max-content; max-width: calc(50% - 190px); flex-direction: row-reverse; text-align: right; gap: 14px; }
   .dealer-who .avatar { --size: clamp(64px, 11vh, 104px); border-width: 3px; }
   .dealer-text h2 { display: block; margin: 0; font-size: 19px; }
   .speech { margin-top: 4px; font-size: 15px; max-width: 230px; margin-left: auto; min-height: 42px; }
@@ -376,7 +431,7 @@ button.chip:disabled { opacity: .35; cursor: default; }
   .felt:is([data-n="5"], [data-n="6"]) .turn .tag { display: none; }
   .felt:is([data-n="5"], [data-n="6"])::after { height: calc(var(--card) * 1.4 + 100px); }
 
-  .board { padding: 12px 20px; }
+  .board { padding: 12px 20px; display: flex; flex-direction: column; min-height: 0; }
   .board h2 { position: static; width: auto; height: auto; clip-path: none; font-size: 18px; margin-bottom: 8px; }
   .board ol { flex-direction: column; gap: 0; padding: 0; }
   .board li { font-size: 16px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -393,6 +448,7 @@ button.chip:disabled { opacity: .35; cursor: default; }
   .bet-box { grid-area: main; align-self: center; display: grid; grid-template-columns: auto 150px; gap: 8px 14px; }
   .targets { margin: 0; grid-template-columns: 1fr 1fr 1fr 44px; }
   #betGo { grid-area: 1 / 2 / 3 / 3; }
+  .rebuy-box { grid-area: main; align-self: center; width: 340px; }
   #promptBtn { grid-area: main; align-self: center; width: 260px; min-height: 56px; }
   .bet-line { margin: 0; }
   .btn.small { padding: 0 12px; }
@@ -421,6 +477,9 @@ button.chip:disabled { opacity: .35; cursor: default; }
 }
 
 @media (max-width: 639px) {
+  .room-code span { display: none; }
+  .top h1 { font-size: 13px; }
+  .top .btn.leave { font-size: 14px; }
   .dock.betting .reactions { display: none; }
   .banner { top: auto; bottom: 12px; translate: -50% 0; }
   .champ-avatar .avatar { --size: 108px; }
@@ -433,3 +492,4 @@ button.chip:disabled { opacity: .35; cursor: default; }
   .page h2 { margin-top: 22px; }
 }
 
+.dealer-who:has(.avatar:empty) { visibility: hidden; }

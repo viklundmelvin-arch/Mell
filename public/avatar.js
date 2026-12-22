@@ -6,18 +6,18 @@
   const CLOTH = ['#18181B', '#F4F6FB', '#B91C1C', '#1D4ED8', '#0F766E', '#6D28D9', '#D97706', '#DB2777', '#4D7C0F', '#475569'];
   const BG = ['#1D4ED8', '#B91C1C', '#0F766E', '#6D28D9', '#B45309', '#BE185D', '#334155', '#15803D', '#0E7490', '#A16207'];
   const PARTS = [
-    { key: 'skin', label: 'Hud', count: SKIN.length, colors: SKIN },
-    { key: 'hair', label: 'Hår', count: 10 },
-    { key: 'hairColor', label: 'Hårfärg', count: HAIR.length, colors: HAIR },
-    { key: 'eyes', label: 'Ögon', count: 6 },
-    { key: 'mouth', label: 'Mun', count: 6 },
-    { key: 'beard', label: 'Skägg', count: 5 },
-    { key: 'glasses', label: 'Glasögon', count: 5 },
-    { key: 'hat', label: 'Hatt', count: 7 },
-    { key: 'clothes', label: 'Kläder', count: 6 },
-    { key: 'clothColor', label: 'Klädfärg', count: CLOTH.length, colors: CLOTH },
-    { key: 'extra', label: 'Detaljer', count: 6 },
-    { key: 'bg', label: 'Din färg', count: BG.length, colors: BG },
+    { key: 'skin', label: 'Skin', count: SKIN.length, colors: SKIN },
+    { key: 'hair', label: 'Hair', count: 10 },
+    { key: 'hairColor', label: 'Hair color', count: HAIR.length, colors: HAIR },
+    { key: 'eyes', label: 'Eyes', count: 6 },
+    { key: 'mouth', label: 'Mouth', count: 6 },
+    { key: 'beard', label: 'Beard', count: 5 },
+    { key: 'glasses', label: 'Glasses', count: 5 },
+    { key: 'hat', label: 'Hat', count: 7 },
+    { key: 'clothes', label: 'Clothes', count: 6 },
+    { key: 'clothColor', label: 'Clothes color', count: CLOTH.length, colors: CLOTH },
+    { key: 'extra', label: 'Details', count: 6 },
+    { key: 'bg', label: 'Your color', count: BG.length, colors: BG },
   ];
 
   const clean = (raw) => Object.fromEntries(PARTS.map(({ key, count }) => {
