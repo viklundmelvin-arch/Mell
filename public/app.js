@@ -21,6 +21,14 @@ const el = (tag, cls, text) => {
 };
 const num = (n) => n.toLocaleString('sv-SE');
 const MODE = { 0: 'Öppet bord', 2: '1v1', 3: '1v1v1', 4: '1v1v1v1', 5: '5 spelare', 6: '6 spelare' };
+const MODE_INFO = [
+  [2, 'Duell', 'Du mot en kompis'],
+  [3, 'Trekamp', 'Tre spelare, en vinnare'],
+  [4, 'Fyrkamp', 'Fyra runt bordet'],
+  [5, 'Femkamp', 'Fem runt bordet'],
+  [6, 'Fullt bord', 'Alla sex platser'],
+  [0, 'Öppet bord', 'Alla som går med spelar'],
+];
 const signed = (n) => (n > 0 ? `+${num(n)}` : n < 0 ? `−${num(-n)}` : '±0');
 
 // ---------- session ----------
@@ -116,10 +124,33 @@ async function submitHome(event, data) {
 }
 $('homeForm').onsubmit = (e) => {
   e.preventDefault();
+  if (!$('code').value.trim()) return toast('Välj ett spel eller skriv en rumskod.');
   if ($('code').value.trim().length !== 4) { $('code').focus(); return toast('Koden ska ha 4 tecken.'); }
   submitHome('join', { code: $('code').value });
 };
-$('createBtn').onclick = () => submitHome('create');
+function modeCards(box, onPick) {
+  for (const [mode, title, text] of MODE_INFO) {
+    const b = el('button', 'mode');
+    b.type = 'button';
+    b.dataset.mode = mode;
+    const seats = el('span', 'seats-icon');
+    seats.setAttribute('aria-hidden', 'true');
+    const n = mode || 6;
+    for (let i = 0; i < n; i++) {
+      const t = (i * 2) / (n - 1) - 1;
+      const dot = el('i', !mode && i > 1 ? 'maybe' : '');
+      dot.style.left = `${50 + t * 42}%`;
+      dot.style.top = `${74 - t * t * 46}%`;
+      seats.append(dot);
+    }
+    b.append(seats, el('b', '', title), el('span', 'vs', mode && mode < 5 ? MODE[mode] : mode ? `${mode} spelare` : '2–6 spelare'), el('small', '', text));
+    b.onclick = () => onPick(mode);
+    box.append(b);
+  }
+}
+modeCards($('homeModes'), (mode) => submitHome('create', { mode }));
+modeCards($('lobbyModes'), (mode) => call('mode', { mode }));
+if ($('code').value) $('homeForm').insertBefore($('joinBox'), $('newBox')); // inbjuden: koden först
 
 $('share').onclick = async () => {
   const url = $('link').value;
@@ -135,7 +166,6 @@ $('share').onclick = async () => {
   toast(copied ? 'Länken är kopierad.' : 'Markera länken och kopiera den.');
 };
 document.querySelectorAll('[data-rounds]').forEach((b) => { b.onclick = () => call('rounds', { rounds: Number(b.dataset.rounds) }); });
-document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => call('mode', { mode: Number(b.dataset.mode) }); });
 $('start').onclick = () => call('start');
 $('again').onclick = () => call('again');
 document.querySelectorAll('.leave').forEach((b) => {
@@ -168,7 +198,7 @@ function drawBet() {
   document.querySelectorAll('[data-chip]').forEach((b) => { b.disabled = wantedBet + Number(b.dataset.chip) > max; });
   drawSpot(state.you, wantedBet, true);
 }
-function setBet(v) { wantedBet = v; drawBet(); }
+function setBet(v) { if (v > wantedBet) Sound.play('chip'); wantedBet = v; drawBet(); }
 document.querySelectorAll('[data-chip]').forEach((b) => { b.onclick = () => setBet(wantedBet + Number(b.dataset.chip)); });
 $('betClear').onclick = () => setBet(0);
 $('betMax').onclick = () => setBet(state.betLimits.max);
@@ -250,6 +280,7 @@ function show(id) {
 }
 
 socket.on('state', (s) => {
+  playSounds(state, s);
   state = s;
   endsAt = s.remaining === null ? null : performance.now() + s.remaining;
   if (s.phase === 'lobby') { drawLobby(); show('lobby'); }
@@ -275,7 +306,7 @@ function drawLobby() {
     b.setAttribute('aria-pressed', Number(b.dataset.rounds) === state.totalRounds);
     b.disabled = !isHost();
   });
-  document.querySelectorAll('[data-mode]').forEach((b) => {
+  document.querySelectorAll('#lobbyModes .mode').forEach((b) => {
     b.setAttribute('aria-pressed', Number(b.dataset.mode) === state.mode);
     b.disabled = !isHost();
   });
@@ -437,8 +468,44 @@ function drawFinished() {
 
 [['A', 'S'], ['K', 'H']].forEach(([rank, suit], id) => $('heroCards').append(makeCard({ id, rank, suit })));
 
+// ---------- ljud ----------
+// Jämför förra läget med det nya och spelar det som hände däremellan
+function playSounds(prev, next) {
+  if (!prev || prev.code !== next.code) return;
+  const cards = (s) => [...s.dealer.cards, ...s.players.flatMap((p) => p.hands.flatMap((h) => h.cards))];
+  if (!['lobby', 'finished'].includes(next.phase)) {
+    const before = new Set(cards(prev).map((c) => c.id));
+    cards(next).filter((c) => !before.has(c.id)).slice(0, 3).forEach((_, i) => Sound.play('card', i * 0.16));
+    if (prev.dealer.cards[1]?.hidden && next.dealer.cards[1] && !next.dealer.cards[1].hidden) Sound.play('flip');
+    const staked = (s) => s.players.reduce((sum, p) => sum + p.bet, 0);
+    if (staked(next) > staked(prev) && next.phase !== 'results') Sound.play('chip');
+  }
+  if (next.phase === 'results' && prev.phase !== 'results') {
+    const me = next.players.find((p) => p.id === next.you);
+    if (me?.hands.length) {
+      const net = me.hands.reduce((sum, h) => sum + h.result.net, 0);
+      Sound.play(me.hands.some((h) => h.result.outcome === 'blackjack') ? 'blackjack' : net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
+    }
+  }
+  const mine = (s) => s.phase === 'playing' && s.turn.playerId === s.you;
+  if (mine(next) && !mine(prev)) Sound.play('turn', 0.15);
+  if (next.phase === 'finished' && prev.phase !== 'finished') Sound.play('fanfare');
+}
+function drawSoundButton() {
+  $('sound').textContent = Sound.on ? '🔊' : '🔇';
+  $('sound').setAttribute('aria-label', Sound.on ? 'Stäng av ljudet' : 'Sätt på ljudet');
+}
+$('sound').onclick = () => { Sound.toggle(); drawSoundButton(); Sound.play('chip'); };
+drawSoundButton();
+
+let lastTick = null;
 setInterval(() => {
   const left = endsAt === null || !state ? null : Math.max(0, endsAt - performance.now());
+  const second = left === null ? null : Math.ceil(left / 1000);
+  if (second !== lastTick) {
+    lastTick = second;
+    if (second > 0 && second <= 5 && (state.actions.length || state.betLimits)) Sound.play('tick');
+  }
   $('clock').textContent = left === null ? '' : Math.ceil(left / 1000);
   $('clock').classList.toggle('low', left !== null && left < 6000);
   $('bar').style.transform = `scaleX(${left === null ? 0 : Math.min(1, left / state.phaseMs)})`;

@@ -49,6 +49,11 @@ test('tre spelare spelar en hel match och startar om', async (t) => {
   const { client } = await open(t);
   const [a, b, c] = [client(), client(), client()];
   const made = await a.call('create', { name: 'Anna' });
+  assert.equal((await client().call('create', { name: 'Dan', mode: 9 })).ok, false);
+  const duel = client();
+  await duel.call('create', { name: 'Eva', mode: 2 });
+  await until(() => duel.last, 'läge');
+  assert.equal(duel.last.mode, 2);
   assert.match(made.code, /^[A-Z2-9]{4}$/);
   assert.equal((await b.call('join', { name: 'Bo', code: made.code.toLowerCase() })).ok, true);
   assert.equal((await c.call('join', { name: 'bo', code: made.code })).ok, false);

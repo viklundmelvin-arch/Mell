@@ -10,8 +10,8 @@ const DEFAULT_TIMINGS = {
   bet: 20000,
   turn: 20000,
   results: 5000,
-  deal: 280,
-  dealer: 900,
+  deal: 750, // mellan varje kort i utdelningen
+  dealer: 1500, // mellan dealerns kort
   awayTurn: 1200, // paus innan en frånvarande spelare stannar, så att andra hinner se
   awayGrace: 4000, // en sidomladdning ska inte räknas som frånkoppling
   hostGrace: 30000, // värden hinner dela länken i en annan app

@@ -5,7 +5,7 @@ const path = require('node:path');
 const crypto = require('node:crypto');
 const express = require('express');
 const { Server } = require('socket.io');
-const { Room, GameError } = require('./game/room');
+const { Room, GameError, MODES } = require('./game/room');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // utan I, O, 0 och 1 som lätt förväxlas
 const MAX_ROOMS = 500;
@@ -85,10 +85,12 @@ function createGameServer({ timings } = {}) {
     const requireRoom = () => { if (!room) throw new GameError('Du är inte med i något rum.'); };
     const requireNoRoom = () => { if (room) throw new GameError('Du är redan med i ett rum.'); };
 
-    on('create', ({ name }) => {
+    on('create', ({ name, mode = 0 }) => {
       requireNoRoom();
       Room.cleanName(name);
+      if (!MODES.includes(mode)) throw new GameError('Okänt spelläge.');
       const r = newRoom();
+      r.mode = mode;
       const m = r.join(name);
       const session = attach(r, m);
       broadcast(r);

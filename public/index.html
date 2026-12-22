@@ -23,15 +23,18 @@
     <form id="homeForm" novalidate>
       <label for="name">Ditt namn</label>
       <input id="name" maxlength="12" autocomplete="nickname" enterkeyhint="done">
-      <div id="joinBox" class="join">
-        <label for="code">Rumskod</label>
+      <section id="newBox">
+        <h2>Välj spel</h2>
+        <div id="homeModes" class="modes"></div>
+      </section>
+      <section id="joinBox">
+        <h2>Gå med i ett rum</h2>
+        <label for="code">Rumskod från din kompis</label>
         <div class="join-row">
           <input id="code" class="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
           <button id="joinBtn" class="btn primary" type="submit">Gå med</button>
         </div>
-      </div>
-      <p class="or">Har du ingen kod?</p>
-      <button id="createBtn" class="btn wide" type="button">Skapa rum</button>
+      </section>
     </form>
     <p class="fine">Bara låtsasmarker. Inga riktiga pengar.</p>
   </main>
@@ -45,15 +48,8 @@
     </div>
     <h2 id="lobbyCount"></h2>
     <ul id="lobbyList" class="people"></ul>
-    <fieldset class="choices">
-      <legend>Spelläge</legend>
-      <button type="button" class="btn" data-mode="2">1v1</button>
-      <button type="button" class="btn" data-mode="3">1v1v1</button>
-      <button type="button" class="btn" data-mode="4">1v1v1v1</button>
-      <button type="button" class="btn" data-mode="5">5 spelare</button>
-      <button type="button" class="btn" data-mode="6">6 spelare</button>
-      <button type="button" class="btn" data-mode="0">Öppet 2–6</button>
-    </fieldset>
+    <h2>Spel</h2>
+    <div id="lobbyModes" class="modes" role="group" aria-label="Spel"></div>
     <fieldset id="rounds" class="choices">
       <legend>Antal rundor</legend>
       <button type="button" class="btn" data-rounds="5">5</button>
@@ -69,6 +65,7 @@
     <header class="top">
       <h1 id="roundInfo"></h1>
       <span class="room-code">Rum <b id="gameCode"></b></span>
+      <button id="sound" class="btn quiet sound" type="button"></button>
       <button class="btn quiet leave" type="button">Lämna</button>
     </header>
     <aside class="board" aria-label="Topplista"><h2>Topplista</h2><ol id="board"></ol></aside>
@@ -126,6 +123,7 @@
   </main>
 
   <script src="/socket.io/socket.io.js"></script>
+  <script src="sound.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

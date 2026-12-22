@@ -46,6 +46,7 @@ npm test
 - En hand som når 21 stannar automatiskt.
 - Dealern vänder sitt kort men drar inga fler om ingen hand återstår att slå.
 - Ett avbrott på under 4 sekunder, till exempel en omladdad sida, räknas inte som frånkoppling. Värdskapet flyttas efter 30 sekunder, eller direkt om värden lämnar.
+- Takten på utdelningen ändras med `deal` och `dealer` överst i `game/room.js` (millisekunder).
 - Åskådare räknas in i rummets 6 platser.
 - Spelläget (1v1, 1v1v1 och så vidare) bestämmer hur många som spelar. De som gick med först får platserna, resten tittar på. "Öppet 2–6" tar med alla.
 
@@ -54,5 +55,5 @@ npm test
 - `game/rules.js` – kortvärden, tillåtna val och utbetalningar
 - `game/room.js` – rum, turordning, tidsgränser och vad varje spelare får se
 - `server.js` – webbserver och Socket.IO
-- `public/` – det som visas i webbläsaren
+- `public/` – det som visas i webbläsaren (`sound.js` skapar alla ljud)
 - `test/` – automatiska tester
