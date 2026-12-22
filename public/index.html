@@ -18,11 +18,17 @@
   <main id="home" class="page" hidden>
     <div id="heroCards" class="hero-cards" aria-hidden="true"></div>
     <h1>Blackjack med kompisar</h1>
-    <p class="lead">Alla spelar mot samma dealer. Flest marker när sista rundan är slut vinner.</p>
+    <p class="lead">Flest marker när sista rundan är slut vinner.</p>
     <button id="resume" class="btn wide" type="button" hidden></button>
     <form id="homeForm" novalidate>
-      <label for="name">Ditt namn</label>
-      <input id="name" maxlength="12" autocomplete="nickname" enterkeyhint="done">
+      <label for="name">Du</label>
+      <div class="me-row">
+        <button id="homeAvatar" class="avatar-btn" type="button" aria-label="Ändra din avatar"></button>
+        <div class="grow">
+          <input id="name" maxlength="12" placeholder="Ditt namn" autocomplete="nickname" enterkeyhint="done">
+          <button id="homeEdit" class="link" type="button">Skapa din avatar</button>
+        </div>
+      </div>
       <section id="newBox">
         <h2>Välj spel</h2>
         <div id="homeModes" class="modes"></div>
@@ -70,11 +76,18 @@
     </header>
     <aside class="board" aria-label="Topplista"><h2>Topplista</h2><ol id="board"></ol></aside>
     <section class="table" aria-label="Spelbord"><div class="felt">
-      <div class="shoe" aria-hidden="true"></div>
-      <div class="dealer">
+      <div id="shoe" class="shoe" aria-hidden="true"></div>
+      <div id="dealer" class="dealer">
         <div class="tray" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="dealer-head"><h2>Dealern</h2><span id="dealerValue" class="value"></span><p id="tableNote" class="note"></p></div>
-        <div id="dealerCards" class="cards big"></div>
+        <div class="dealer-who">
+          <span id="dealerAvatar" class="avatar"></span>
+          <div class="dealer-text">
+            <h2 id="dealerName"></h2>
+            <span id="dealerMoney" class="money"></span>
+            <p id="speech" class="speech"></p>
+          </div>
+        </div>
+        <div class="dealer-hand"><div id="dealerCards" class="cards big"></div><span id="dealerValue" class="value"></span></div>
       </div>
       <svg class="print wide-print" viewBox="0 0 640 150" aria-hidden="true">
         <path id="arc1" d="M70 22 Q320 92 570 22" fill="none"/>
@@ -88,12 +101,19 @@
         <text class="t1"><textPath href="#arc3" startOffset="50%">BLACKJACK BETALAR 3 TILL 2</textPath></text>
       </svg>
       <div id="seats" class="seats"></div>
+      <div id="banner" class="banner" role="status" hidden><b></b><span></span></div>
     </div></section>
     <footer class="dock">
       <div class="status-row"><p id="status" role="status"></p><span id="clock" class="clock" aria-hidden="true"></span></div>
       <div class="bar" aria-hidden="true"><i id="bar"></i></div>
       <div id="betBox" class="bet-box" hidden>
-        <div class="bet-line" role="group" aria-label="Lägg till marker">
+        <div class="targets" role="group" aria-label="Vad vill du satsa på?">
+          <button type="button" class="target" data-target="main"><span>Insats</span><b></b></button>
+          <button type="button" class="target" data-target="pairs"><span>Perfect Pairs</span><b></b></button>
+          <button type="button" class="target" data-target="plus3"><span>21+3</span><b></b></button>
+          <button type="button" class="btn small help" id="oddsBtn" aria-label="Visa vad sidospelen betalar">?</button>
+        </div>
+        <div class="bet-line">
           <button type="button" class="chip c10" data-chip="10" aria-label="Lägg till 10">10</button>
           <button type="button" class="chip c50" data-chip="50" aria-label="Lägg till 50">50</button>
           <button type="button" class="chip c100" data-chip="100" aria-label="Lägg till 100">100</button>
@@ -101,8 +121,9 @@
           <button type="button" class="btn small" id="betClear">Rensa</button>
           <button type="button" class="btn small" id="betMax">Max</button>
         </div>
-        <button type="button" id="betGo" class="btn primary wide"></button>
+        <button type="button" id="betGo" class="btn primary"></button>
       </div>
+      <button type="button" id="promptBtn" class="btn primary" hidden></button>
       <div id="actions" class="actions" hidden>
         <button type="button" class="btn primary" data-action="hit">Ta kort</button>
         <button type="button" class="btn primary" data-action="stand">Stanna</button>
@@ -113,16 +134,59 @@
     </footer>
   </main>
 
-  <main id="finished" class="page" hidden>
-    <h1 id="winner"></h1>
+  <main id="finished" class="end" hidden>
+    <div class="spot-light" aria-hidden="true"></div>
+    <div id="confetti" class="confetti" aria-hidden="true"></div>
+    <section class="champion">
+      <div id="champAvatar" class="champ-avatar"></div>
+      <h1 id="winner"></h1>
+      <p id="winnerSub"></p>
+    </section>
     <ol id="podium" class="podium"></ol>
-    <ol id="finalList" class="people"></ol>
-    <button id="again" class="btn primary wide" type="button">Spela igen</button>
-    <p id="againInfo" class="fine" role="status"></p>
-    <button class="btn quiet leave" type="button">Lämna rummet</button>
+    <ul id="awards" class="awards"></ul>
+    <section class="result-table">
+      <h2>Så gick det</h2>
+      <ol id="finalList"></ol>
+    </section>
+    <div class="end-actions">
+      <button id="again" class="btn primary wide" type="button">Spela igen</button>
+      <p id="againInfo" class="fine" role="status"></p>
+      <button class="btn quiet leave" type="button">Lämna rummet</button>
+    </div>
   </main>
 
+  <dialog id="editor" class="dialog" aria-labelledby="editorTitle">
+    <form id="editorForm" method="dialog">
+      <h2 id="editorTitle">Din avatar</h2>
+      <div class="editor-top">
+        <div id="editorPreview" class="avatar"></div>
+        <div class="grow">
+          <label for="editorName">Namn</label>
+          <input id="editorName" maxlength="12" autocomplete="off">
+          <button id="editorRandom" class="btn small" type="button">🎲 Slumpa</button>
+        </div>
+      </div>
+      <div id="editorTabs" class="tabs" role="tablist"></div>
+      <div id="editorOptions" class="options"></div>
+      <div class="dialog-actions">
+        <button id="editorCancel" class="btn" type="button">Avbryt</button>
+        <button id="editorSave" class="btn primary" type="submit">Spara</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="odds" class="dialog" aria-labelledby="oddsTitle">
+    <h2 id="oddsTitle">Sidospel</h2>
+    <p>Du kan satsa 10–100 extra på varje. De avgörs direkt när korten är utdelade.</p>
+    <h3>Perfect Pairs: dina två första kort</h3>
+    <dl><dt>Perfekt par, samma kort och färg</dt><dd>25:1</dd><dt>Färgat par, båda röda eller svarta</dt><dd>12:1</dd><dt>Blandat par, ett rött och ett svart</dt><dd>6:1</dd></dl>
+    <h3>21+3: dina två kort och dealerns öppna</h3>
+    <dl><dt>Triss i färg</dt><dd>100:1</dd><dt>Färgstege (straight flush)</dt><dd>40:1</dd><dt>Triss</dt><dd>30:1</dd><dt>Stege (straight)</dt><dd>10:1</dd><dt>Färg (flush)</dt><dd>5:1</dd></dl>
+    <form method="dialog"><button class="btn primary wide">Stäng</button></form>
+  </dialog>
+
   <script src="/socket.io/socket.io.js"></script>
+  <script src="avatar.js"></script>
   <script src="sound.js"></script>
   <script src="app.js"></script>
 </body>

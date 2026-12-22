@@ -92,3 +92,27 @@ test('kortleken har 6 lekar och blandas under 25 %', () => {
   shoe.draw();
   assert.ok(shoe.needsShuffle());
 });
+
+const cs = (s) => s.split(' ').map((x) => ({ rank: x.slice(0, -1), suit: x.slice(-1) }));
+
+test('Perfect Pairs', () => {
+  const odds = (s) => R.perfectPairs(cs(s))?.odds ?? null;
+  assert.equal(odds('8S 8S'), 25);
+  assert.equal(odds('8H 8D'), 12);
+  assert.equal(odds('8S 8C'), 12);
+  assert.equal(odds('8S 8H'), 6);
+  assert.equal(odds('KS QS'), null);
+});
+
+test('21+3', () => {
+  const hit = (s) => R.twentyOnePlus3(cs(s))?.name ?? null;
+  assert.equal(hit('7H 7H 7H'), 'Triss i färg');
+  assert.equal(hit('9C 7C 8C'), 'Färgstege');
+  assert.equal(hit('7H 7S 7H'), 'Triss');
+  assert.equal(hit('10H JS QD'), 'Stege');
+  assert.equal(hit('AH 2S 3D'), 'Stege');
+  assert.equal(hit('QH AS KD'), 'Stege');
+  assert.equal(hit('KH AS 2D'), null);
+  assert.equal(hit('2H 9H KH'), 'Färg');
+  assert.equal(hit('2H 2S KH'), null);
+});

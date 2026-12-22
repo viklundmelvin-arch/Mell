@@ -75,6 +75,33 @@ function settleHand(hand, dealerCards) {
   return p === d ? result('push', bet) : result('lose', 0);
 }
 
+// ---------- sidospel ----------
+const MAX_SIDE = 100;
+const isRed = (c) => c.suit === 'H' || c.suit === 'D';
+const isValidSide = (n) => n === 0 || (Number.isInteger(n) && n >= MIN_BET && n <= MAX_SIDE && n % BET_STEP === 0);
+
+// Spelarens två första kort. odds = vinst per satsad mark
+function perfectPairs([a, b]) {
+  if (a.rank !== b.rank) return null;
+  if (a.suit === b.suit) return { name: 'Perfekt par', odds: 25 };
+  if (isRed(a) === isRed(b)) return { name: 'Färgat par', odds: 12 };
+  return { name: 'Blandat par', odds: 6 };
+}
+
+// 21+3: spelarens två kort och dealerns öppna kort
+function twentyOnePlus3(cards) {
+  const flush = cards.every((c) => c.suit === cards[0].suit);
+  const n = cards.map((c) => RANKS.indexOf(c.rank) + 1).sort((x, y) => x - y);
+  const trips = n[0] === n[2];
+  const straight = (n[1] === n[0] + 1 && n[2] === n[1] + 1) || (n[0] === 1 && n[1] === 12 && n[2] === 13);
+  if (trips && flush) return { name: 'Triss i färg', odds: 100 };
+  if (straight && flush) return { name: 'Färgstege', odds: 40 };
+  if (trips) return { name: 'Triss', odds: 30 };
+  if (straight) return { name: 'Stege', odds: 10 };
+  if (flush) return { name: 'Färg', odds: 5 };
+  return null;
+}
+
 class Shoe {
   constructor(decks = DECKS) {
     this.decks = decks;
@@ -109,5 +136,6 @@ class Shoe {
 module.exports = {
   RANKS, SUITS, DECKS, START_BALANCE, MIN_BET, MAX_BET, BET_STEP,
   cardValue, handValue, isBust, isBlackjack, dealerPeeks, dealerShouldDraw,
+  MAX_SIDE, isValidSide, perfectPairs, twentyOnePlus3,
   maxBet, isValidBet, legalActions, settleHand, Shoe,
 };

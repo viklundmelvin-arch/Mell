@@ -1,10 +1,17 @@
 'use strict';
-// Alla ljud skapas i webbläsaren, så inga ljudfiler behöver laddas ner.
+// Kort och marker är riktiga inspelningar (Kenney, CC0) i mappen ljud.
+// Signaler som "din tur" och vinst är mjuka klocktoner som skapas här.
 const Sound = (() => {
   const KEY = 'blackjack-ljud';
+  const FILES = {
+    kort: ['kort1', 'kort2', 'kort3', 'kort4'], lagg: ['lagg1', 'lagg2'], vand: ['vand'], blanda: ['blanda'],
+    mark: ['mark1', 'mark2', 'mark3'], stapel: ['stapel1', 'stapel2'], hog: ['hog1', 'hog2'], krock: ['krock'],
+  };
+  const buffers = {};
+  const last = {};
   let ctx = null;
   let out = null;
-  let noise = null;
+  let room = null;
   let on = true;
   try { on = localStorage.getItem(KEY) !== 'av'; } catch { /* privat läge */ }
 
@@ -14,72 +21,102 @@ const Sound = (() => {
     if (!Ctx) return;
     if (!ctx) {
       ctx = new Ctx();
+      const limiter = ctx.createDynamicsCompressor();
       out = ctx.createGain();
-      out.gain.value = 1.4;
-      out.connect(ctx.destination);
-      noise = ctx.createBuffer(1, ctx.sampleRate * 0.4, ctx.sampleRate);
-      const data = noise.getChannelData(0);
-      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      out.gain.value = 0.9;
+      out.connect(limiter);
+      limiter.connect(ctx.destination);
+      // En kort efterklang så att allt låter som i samma rum
+      const len = Math.floor(ctx.sampleRate * 0.9);
+      const impulse = ctx.createBuffer(2, len, ctx.sampleRate);
+      for (let c = 0; c < 2; c++) {
+        const d = impulse.getChannelData(c);
+        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 4;
+      }
+      room = ctx.createConvolver();
+      room.buffer = impulse;
+      const wet = ctx.createGain();
+      wet.gain.value = 0.16;
+      room.connect(wet);
+      wet.connect(out);
+      for (const name of Object.values(FILES).flat()) {
+        fetch(`ljud/${name}.mp3`).then((r) => r.arrayBuffer())
+          .then((b) => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no)))
+          .then((b) => { buffers[name] = b; }).catch(() => {});
+      }
     }
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
   }
   for (const e of ['pointerup', 'keydown', 'click']) window.addEventListener(e, unlock, { capture: true, passive: true });
 
-  function envelope(t, volume, length) {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(volume, t + 0.008);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
-    g.connect(out);
-    return g;
-  }
-  function tone(t, freq, length, volume, type = 'sine') {
-    const o = ctx.createOscillator();
-    o.type = type;
-    o.frequency.value = freq;
-    o.connect(envelope(t, volume, length));
-    o.start(t);
-    o.stop(t + length + 0.02);
-  }
-  function swish(t, from, to, length, volume) {
+  // Aldrig samma inspelning två gånger i rad, och lite olika tonhöjd varje gång
+  function sample(kind, t, volume, pan = 0) {
+    const names = FILES[kind].filter((n) => buffers[n] && (n !== last[kind] || FILES[kind].length === 1));
+    if (!names.length) return;
+    const name = names[Math.floor(Math.random() * names.length)];
+    last[kind] = name;
     const s = ctx.createBufferSource();
-    s.buffer = noise;
-    const f = ctx.createBiquadFilter();
-    f.type = 'bandpass';
-    f.Q.value = 0.9;
-    f.frequency.setValueAtTime(from, t);
-    f.frequency.exponentialRampToValueAtTime(to, t + length);
-    s.connect(f);
-    f.connect(envelope(t, volume, length));
-    s.start(t, Math.random() * 0.1, length + 0.02);
+    s.buffer = buffers[name];
+    s.playbackRate.value = 0.94 + Math.random() * 0.1;
+    const g = ctx.createGain();
+    g.gain.value = volume * (0.85 + Math.random() * 0.3);
+    let node = g;
+    if (ctx.createStereoPanner) {
+      node = ctx.createStereoPanner();
+      node.pan.value = pan;
+      g.connect(node);
+    }
+    s.connect(g);
+    node.connect(out);
+    node.connect(room);
+    s.start(t);
   }
-  const melody = (t, notes, step, length, volume) => notes.forEach((n, i) => {
-    tone(t + i * step, n, length, volume, 'triangle');
-    tone(t + i * step, n * 2, length * 0.6, volume * 0.25);
-  });
+  function bell(t, freq, volume, length = 1.1) {
+    for (const [ratio, amount, decay] of [[1, 1, 1], [2, 0.35, 0.6], [3.01, 0.12, 0.35], [5.4, 0.05, 0.15]]) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = freq * ratio;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(volume * amount, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + length * decay);
+      o.connect(g);
+      g.connect(out);
+      g.connect(room);
+      o.start(t);
+      o.stop(t + length * decay + 0.05);
+    }
+  }
 
   const sounds = {
-    card(t) { swish(t, 1400, 4200, 0.16, 0.5); swish(t + 0.13, 900, 400, 0.05, 0.5); },
-    flip(t) { swish(t, 2600, 900, 0.2, 0.5); swish(t + 0.2, 700, 300, 0.06, 0.6); },
-    chip(t) { for (const [d, f] of [[0, 3300], [0.05, 4100], [0.09, 3700]]) { tone(t + d, f, 0.06, 0.16); tone(t + d, f * 1.51, 0.04, 0.08); } },
-    turn(t) { melody(t, [660, 880], 0.13, 0.35, 0.28); },
-    tick(t) { tone(t, 1000, 0.05, 0.2, 'square'); },
-    win(t) { melody(t, [523, 659, 784], 0.11, 0.35, 0.32); sounds.chip(t + 0.35); sounds.chip(t + 0.5); },
-    blackjack(t) { melody(t, [523, 659, 784, 1047, 1319], 0.1, 0.45, 0.34); for (let i = 0; i < 4; i++) sounds.chip(t + 0.5 + i * 0.13); },
-    lose(t) { melody(t, [330, 262], 0.2, 0.4, 0.26); },
-    push(t) { melody(t, [440, 440], 0.16, 0.25, 0.22); },
-    fanfare(t) { melody(t, [523, 523, 523, 698, 880, 1047], 0.15, 0.5, 0.32); },
+    card(t, pan) { sample('kort', t, 0.2, pan); sample('lagg', t + 0.62, 0.2, pan); },
+    flip(t) { sample('vand', t, 0.3); },
+    shuffle(t) { sample('blanda', t, 0.35); },
+    chip(t) { sample('mark', t, 0.5); },
+    bet(t) { sample('stapel', t, 0.5); },
+    turn(t) { bell(t, 784, 0.12); bell(t + 0.16, 1047, 0.1); },
+    tick(t) { sample('mark', t, 0.25); },
+    win(t) { sample('hog', t, 0.7); sample('stapel', t + 0.4, 0.5); [523, 659, 784].forEach((f, i) => bell(t + 0.1 + i * 0.12, f, 0.1)); },
+    blackjack(t) { sample('hog', t, 0.8); sample('hog', t + 0.45, 0.7); [523, 659, 784, 1047, 1319].forEach((f, i) => bell(t + i * 0.11, f, 0.12, 1.5)); },
+    side(t) { sample('hog', t, 0.6); [880, 1109, 1319].forEach((f, i) => bell(t + i * 0.09, f, 0.09)); },
+    lose(t) { sample('krock', t, 0.45); bell(t + 0.05, 294, 0.09, 0.9); },
+    push(t) { sample('stapel', t, 0.4); bell(t, 440, 0.07, 0.8); },
+    fanfare(t) {
+      sample('hog', t, 0.8); sample('hog', t + 0.8, 0.7);
+      [392, 523, 659, 784].forEach((f, i) => bell(t + i * 0.15, f, 0.13, 1.4));
+      [523, 659, 784, 1047].forEach((f) => bell(t + 0.72, f, 0.09, 2.6));
+    },
   };
 
   return {
     get on() { return on; },
     get state() { return ctx ? ctx.state : 'none'; },
+    get loaded() { return Object.keys(buffers).length; },
     toggle() {
       on = !on;
       try { localStorage.setItem(KEY, on ? 'på' : 'av'); } catch { /* privat läge */ }
     },
-    play(name, delay = 0) {
-      if (on && ctx && ctx.state === 'running') sounds[name](ctx.currentTime + 0.01 + delay);
+    play(name, delay = 0, pan = 0) {
+      if (on && ctx && ctx.state === 'running') sounds[name](ctx.currentTime + 0.01 + delay, pan);
     },
   };
 })();

@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const { io } = require('socket.io-client');
 const { createGameServer } = require('../server');
 
-const timings = { bet: 400, turn: 400, results: 30, deal: 2, dealer: 3, awayTurn: 5, awayGrace: 40 };
+const timings = { bet: 400, turn: 400, results: 30, deal: 2, dealer: 3, dealFast: 2, draw: 2, side: 3, prompt: 20, awayTurn: 5, awayGrace: 40 };
 
 async function open(t) {
   const game = createGameServer({ timings });
@@ -38,7 +38,12 @@ function autoplay(s) {
     if (v.dealer.cards[1] && ['dealing', 'playing'].includes(v.phase)) {
       assert.deepEqual(Object.keys(v.dealer.cards[1]).sort(), ['hidden', 'id']);
     }
-    if (v.betLimits) s.emit('bet', { amount: Math.min(v.betLimits.max, 10 * (1 + Math.floor(Math.random() * 30))) });
+    if (v.prompt?.mine) s.emit('deal');
+    if (v.betLimits) {
+      const amount = Math.min(v.betLimits.max, 10 * (1 + Math.floor(Math.random() * 30)));
+      const side = Math.random() < 0.6 && amount + 30 <= v.betLimits.balance;
+      s.emit('bet', { amount, pairs: side ? 10 : 0, plus3: side ? 20 : 0 });
+    }
     if (v.actions.length) {
       s.emit('action', { action: v.actions[Math.floor(Math.random() * v.actions.length)], seq: v.seq });
     }
@@ -68,6 +73,24 @@ test('tre spelare spelar en hel match och startar om', async (t) => {
   assert.deepEqual(a.last.standings, b.last.standings);
   await a.call('again');
   await until(() => c.last.phase === 'lobby', 'lobby');
+});
+
+test('1v1v1 med spelare som dealer: markerna byter ägare men blir aldrig fler', async (t) => {
+  const { client } = await open(t);
+  const all = [client(), client(), client()];
+  const { code } = await all[0].call('create', { name: 'Anna', mode: 3, avatar: { hat: 3 } });
+  await all[1].call('join', { name: 'Bo', code });
+  await all[2].call('join', { name: 'Cia', code });
+  assert.equal(all[0].last.players[0].avatar.hat, 3);
+  const banks = new Set();
+  all[1].on('state', (v) => {
+    if (v.bankId) banks.add(v.bankId);
+    if (v.phase === 'results') assert.equal(v.players.reduce((s, p) => s + p.balance, 0), 3000);
+  });
+  all.forEach(autoplay);
+  await all[0].call('start');
+  await until(() => all.every((s) => s.last.phase === 'finished'), 'matchslut');
+  assert.ok(banks.size >= 2);
 });
 
 test('återanslutning ger samma plats och tar över gammal flik', async (t) => {

@@ -9,9 +9,13 @@ const KEY = 'blackjack-session';
 let state = null;
 let session = null;
 let endsAt = null;
-let wantedBet = 0; // 0 = inga marker framlagda än
+const wanted = { main: 0, pairs: 0, plus3: 0 }; // 0 = inga marker framlagda än
+let target = 'main';
 let betting = false;
 let shownTurn = null;
+let animate = false; // första läget efter anslutning ritas utan animation
+let newCards = 0;
+let seen = new Set();
 
 const el = (tag, cls, text) => {
   const n = document.createElement(tag);
@@ -21,15 +25,84 @@ const el = (tag, cls, text) => {
 };
 const num = (n) => n.toLocaleString('sv-SE');
 const MODE = { 0: 'Öppet bord', 2: '1v1', 3: '1v1v1', 4: '1v1v1v1', 5: '5 spelare', 6: '6 spelare' };
+const isBankMode = () => [2, 3, 4].includes(state.mode);
 const MODE_INFO = [
-  [2, 'Duell', 'Du mot en kompis'],
-  [3, 'Trekamp', 'Tre spelare, en vinnare'],
-  [4, 'Fyrkamp', 'Fyra runt bordet'],
-  [5, 'Femkamp', 'Fem runt bordet'],
-  [6, 'Fullt bord', 'Alla sex platser'],
-  [0, 'Öppet bord', 'Alla som går med spelar'],
+  [2, 'Duell', 'En är dealer, en spelar. Ni byter varje runda.'],
+  [3, 'Trekamp', 'En är dealer mot två. Rollen går runt.'],
+  [4, 'Fyrkamp', 'En är dealer mot tre. Rollen går runt.'],
+  [0, 'Casinobord', 'Alla mot husets dealer.'],
 ];
 const signed = (n) => (n > 0 ? `+${num(n)}` : n < 0 ? `−${num(-n)}` : '±0');
+
+// ---------- profil ----------
+const PROFILE = 'blackjack-profil';
+let profile = null;
+try { profile = JSON.parse(localStorage.getItem(PROFILE)); } catch { /* privat läge */ }
+profile = { name: typeof profile?.name === 'string' ? profile.name : '', avatar: profile?.avatar ? Avatar.clean(profile.avatar) : Avatar.random() };
+function saveProfile() { try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* privat läge */ } }
+// svg() bygger bara på kontrollerade heltal, aldrig på text från andra spelare
+function paintAvatar(node, avatar) {
+  const key = JSON.stringify(avatar || null);
+  if (node.dataset.key === key) return node;
+  node.dataset.key = key;
+  node.innerHTML = avatar ? Avatar.svg(avatar) : '';
+  node.style.setProperty('--pc', avatar ? Avatar.color(avatar) : '');
+  return node;
+}
+const avatarEl = (avatar, cls = '') => paintAvatar(el('span', `avatar ${cls}`), avatar);
+
+let draft = null;
+let part = 'hair';
+function openEditor() {
+  draft = { ...profile.avatar };
+  $('editorName').value = $('home').hidden ? profile.name : $('name').value;
+  drawEditor();
+  $('editor').showModal();
+}
+function drawEditor() {
+  paintAvatar($('editorPreview'), draft);
+  $('editorTabs').replaceChildren(...Avatar.PARTS.map((p) => {
+    const b = el('button', 'tab', p.label);
+    b.type = 'button';
+    b.setAttribute('role', 'tab');
+    b.setAttribute('aria-selected', p.key === part);
+    b.onclick = () => { part = p.key; drawEditor(); $('editorTabs').querySelector('[aria-selected=true]').scrollIntoView({ inline: 'center', block: 'nearest' }); };
+    return b;
+  }));
+  const p = Avatar.PARTS.find((x) => x.key === part);
+  $('editorOptions').replaceChildren(...Array.from({ length: p.count }, (_, i) => {
+    const b = el('button', p.colors ? 'swatch' : 'thumb');
+    b.type = 'button';
+    b.setAttribute('aria-label', `${p.label} ${i + 1}`);
+    b.setAttribute('aria-pressed', draft[part] === i);
+    if (p.colors) b.style.background = p.colors[i];
+    else b.append(avatarEl({ ...draft, [part]: i }));
+    b.onclick = () => { draft[part] = i; drawEditor(); };
+    return b;
+  }));
+}
+$('editorRandom').onclick = () => { draft = Avatar.random(); drawEditor(); };
+$('editorCancel').onclick = () => $('editor').close();
+$('editorForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const name = $('editorName').value.trim();
+  if (session) {
+    const res = await call('profile', { name, avatar: draft });
+    if (!res.ok) return;
+    session.name = name;
+    store.save(session);
+  }
+  profile = { name, avatar: draft };
+  saveProfile();
+  drawProfile();
+  $('editor').close();
+};
+function drawProfile() {
+  $('name').value = profile.name;
+  paintAvatar($('homeAvatar'), profile.avatar);
+}
+$('homeAvatar').onclick = openEditor;
+$('homeEdit').onclick = openEditor;
 
 // ---------- session ----------
 // sessionStorage gör att varje flik är sin egen spelare. localStorage hjälper den
@@ -119,7 +192,9 @@ $('code').value = (new URLSearchParams(location.search).get('rum') || '').slice(
 
 async function submitHome(event, data) {
   if (!$('name').value.trim()) { $('name').focus(); return toast('Skriv ditt namn först.'); }
-  const res = await call(event, { name: $('name').value, ...data });
+  profile.name = $('name').value.trim();
+  saveProfile();
+  const res = await call(event, { ...profile, ...data });
   if (res.ok) enter(res);
 }
 $('homeForm').onsubmit = (e) => {
@@ -135,15 +210,16 @@ function modeCards(box, onPick) {
     b.dataset.mode = mode;
     const seats = el('span', 'seats-icon');
     seats.setAttribute('aria-hidden', 'true');
-    const n = mode || 6;
+    const n = mode ? mode - 1 : 6;
     for (let i = 0; i < n; i++) {
-      const t = (i * 2) / (n - 1) - 1;
+      const t = n > 1 ? (i * 2) / (n - 1) - 1 : 0;
       const dot = el('i', !mode && i > 1 ? 'maybe' : '');
       dot.style.left = `${50 + t * 42}%`;
       dot.style.top = `${74 - t * t * 46}%`;
       seats.append(dot);
     }
-    b.append(seats, el('b', '', title), el('span', 'vs', mode && mode < 5 ? MODE[mode] : mode ? `${mode} spelare` : '2–6 spelare'), el('small', '', text));
+    if (mode) seats.append(el('u'));
+    b.append(seats, el('b', '', title), el('span', 'vs', mode ? MODE[mode] : '2–6 st'), el('small', '', text));
     b.onclick = () => onPick(mode);
     box.append(b);
   }
@@ -188,34 +264,54 @@ function chipStack(amount) {
   stack.setAttribute('aria-hidden', 'true');
   return stack;
 }
+const totalBet = () => wanted.main + wanted.pairs + wanted.plus3;
+const roomFor = (t) => {
+  const { max, side, balance } = state.betLimits;
+  const rest = Math.floor((balance - (totalBet() - wanted[t])) / 10) * 10;
+  return Math.max(0, Math.min(t === 'main' ? max : side, rest));
+};
 function drawBet() {
-  const { max } = state.betLimits;
-  wantedBet = Math.min(wantedBet, max);
-  $('betGo').textContent = wantedBet ? `Satsa ${num(wantedBet)}` : 'Välj marker';
-  $('betGo').disabled = !wantedBet;
-  $('betClear').disabled = !wantedBet;
-  $('betMax').disabled = wantedBet >= max;
-  document.querySelectorAll('[data-chip]').forEach((b) => { b.disabled = wantedBet + Number(b.dataset.chip) > max; });
-  drawSpot(state.you, wantedBet, true);
+  for (const t of ['pairs', 'plus3', 'main']) wanted[t] = Math.min(wanted[t], roomFor(t));
+  document.querySelectorAll('[data-target]').forEach((b) => {
+    b.setAttribute('aria-pressed', b.dataset.target === target);
+    b.querySelector('b').textContent = wanted[b.dataset.target] ? num(wanted[b.dataset.target]) : '–';
+  });
+  $('betGo').textContent = wanted.main ? `Satsa ${num(totalBet())}` : 'Välj insats';
+  $('betGo').disabled = !wanted.main;
+  $('betClear').disabled = !totalBet();
+  $('betMax').disabled = wanted[target] >= roomFor(target);
+  document.querySelectorAll('[data-chip]').forEach((b) => { b.disabled = wanted[target] + Number(b.dataset.chip) > roomFor(target); });
+  drawSpots(state.you, { bet: wanted.main, side: wanted }, true);
 }
-function setBet(v) { if (v > wantedBet) Sound.play('chip'); wantedBet = v; drawBet(); }
-document.querySelectorAll('[data-chip]').forEach((b) => { b.onclick = () => setBet(wantedBet + Number(b.dataset.chip)); });
-$('betClear').onclick = () => setBet(0);
-$('betMax').onclick = () => setBet(state.betLimits.max);
+function setBet(v) { if (v > wanted[target]) Sound.play('chip'); wanted[target] = v; drawBet(); }
+document.querySelectorAll('[data-target]').forEach((b) => { b.onclick = () => { target = b.dataset.target; drawBet(); }; });
+document.querySelectorAll('[data-chip]').forEach((b) => { b.onclick = () => setBet(wanted[target] + Number(b.dataset.chip)); });
+$('betClear').onclick = () => { Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 }); target = 'main'; drawBet(); };
+$('betMax').onclick = () => setBet(roomFor(target));
+$('oddsBtn').onclick = () => $('odds').showModal();
 
-// Rutan på filten där markerna läggs innan korten delas ut
-function drawSpot(id, amount, pending) {
-  const spot = document.querySelector(`[data-seat="${CSS.escape(id)}"] .spot`);
-  if (!spot || spot.dataset.amount === String(amount)) return;
-  spot.dataset.amount = amount;
-  spot.replaceChildren(...(amount ? [chipStack(amount)] : []));
-  spot.classList.toggle('pending', !!pending);
+// Rutorna på filten där markerna ligger
+function drawSpots(id, p, pending) {
+  const seat = document.querySelector(`.seats [data-seat="${CSS.escape(id)}"]`);
+  if (!seat) return;
+  for (const [cls, amount] of [['spot', p.bet], ['pp', p.side.pairs], ['p3', p.side.plus3]]) {
+    const spot = seat.querySelector(`.${cls}`);
+    if (spot.dataset.amount === String(amount)) continue;
+    spot.dataset.amount = amount;
+    spot.replaceChildren(...(amount ? [chipStack(amount)] : cls === 'spot' ? [] : [el('small', '', cls === 'pp' ? 'PP' : '21+3')]));
+    spot.classList.toggle('pending', !!pending);
+  }
 }
 $('betGo').onclick = () => {
   if (betting) return;
   betting = true;
-  call('bet', { amount: wantedBet }).then(() => { betting = false; });
+  call('bet', { amount: wanted.main, pairs: wanted.pairs, plus3: wanted.plus3 }).then((r) => {
+    betting = false;
+    // Sidospelen ligger inte kvar av misstag till nästa runda
+    if (r.ok) { wanted.pairs = wanted.plus3 = 0; target = 'main'; }
+  });
 };
+$('promptBtn').onclick = () => call('deal');
 document.querySelectorAll('[data-action]').forEach((b) => {
   b.onclick = () => call('action', { action: b.dataset.action, seq: state.seq });
 });
@@ -228,7 +324,7 @@ for (const emoji of EMOJIS) {
   $('reactions').append(b);
 }
 socket.on('reaction', ({ id, emoji }) => {
-  const seat = document.querySelector(`[data-seat="${CSS.escape(id)}"]`);
+  const seat = document.querySelector(`#game [data-seat="${CSS.escape(id)}"]`);
   if (!seat) return;
   seat.querySelectorAll('.pop').forEach((n) => n.remove());
   const pop = el('span', 'pop', emoji);
@@ -246,6 +342,7 @@ function paintFace(face, card) {
 function makeCard(card) {
   const n = el('div', `card${card.hidden ? ' down' : ''}`);
   n.dataset.id = card.id;
+  if (card.hidden) n.dataset.hidden = '1';
   const inner = el('div', 'inner');
   const face = el('div', 'face');
   if (!card.hidden) paintFace(face, card);
@@ -253,20 +350,47 @@ function makeCard(card) {
   n.append(inner);
   return n;
 }
+// Nya kort glider från kortskon till höger, landar med baksidan upp och vänds
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+function flyIn(n, delay, reveal) {
+  if (calm.matches || !n.animate) return;
+  const shoe = $('shoe').getBoundingClientRect();
+  const felt = document.querySelector('.felt').getBoundingClientRect();
+  const from = shoe.width ? shoe : { left: felt.right - 40, top: felt.top, width: 0, height: 0 };
+  const to = n.getBoundingClientRect();
+  const dx = from.left + from.width / 2 - (to.left + to.width / 2);
+  const dy = from.top + from.height / 2 - (to.top + to.height / 2);
+  const tilt = (parseFloat(getComputedStyle(n).getPropertyValue('--tilt')) || 0) * -Math.PI / 180;
+  const x = dx * Math.cos(tilt) - dy * Math.sin(tilt);
+  const y = dx * Math.sin(tilt) + dy * Math.cos(tilt);
+  n.animate([{ transform: `translate(${x}px, ${y}px) rotate(14deg)` }, { transform: 'none' }], { duration: 780, delay, easing: 'cubic-bezier(.22,.7,.3,1)', fill: 'backwards' });
+  if (reveal) {
+    setTimeout(() => n.classList.remove('down'), delay + 700);
+  }
+}
 // Behåller kort som redan ligger på bordet, så att bara nya kort animeras
-function syncCards(box, cards) {
+function syncCards(box, cards, info) {
   const ids = new Set(cards.map((c) => String(c.id)));
   [...box.children].forEach((n) => { if (!ids.has(n.dataset.id)) n.remove(); });
+  let fresh = 0;
   cards.forEach((c, i) => {
     let n = box.children[i];
     if (!n || n.dataset.id !== String(c.id)) {
+      const isNew = animate && !seen.has(c.id);
       n = makeCard(c);
+      if (isNew && !calm.matches && n.animate) n.classList.add('down'); // med baksidan upp redan från start
       box.insertBefore(n, box.children[i] || null);
-    } else if (!c.hidden && n.classList.contains('down')) {
+      if (isNew) flyIn(n, newCards++ * 380, !c.hidden);
+      if (isNew && !c.hidden) fresh = newCards;
+    } else if (!c.hidden && n.dataset.hidden) {
       paintFace(n.querySelector('.face'), c);
+      delete n.dataset.hidden;
       n.classList.remove('down');
+      fresh = 1;
     }
   });
+  // Värdet visas först när kortet har vänts
+  if (fresh && info && !calm.matches) info.animate([{ opacity: 0 }, { opacity: 0, offset: 0.92 }, { opacity: 1 }], { duration: 800 + fresh * 380 });
   box.setAttribute('role', 'img');
   box.setAttribute('aria-label', cards.map((c) => (c.hidden ? 'dolt kort' : (RANK[c.rank] || c.rank) + SUIT[c.suit])).join(', ') || 'inga kort');
 }
@@ -281,6 +405,9 @@ function show(id) {
 
 socket.on('state', (s) => {
   playSounds(state, s);
+  animate = !!state && state.code === s.code && !document.hidden;
+  seen = new Set(state ? cardsIn(state).map((c) => c.id) : []);
+  newCards = 0;
   state = s;
   endsAt = s.remaining === null ? null : performance.now() + s.remaining;
   if (s.phase === 'lobby') { drawLobby(); show('lobby'); }
@@ -288,6 +415,7 @@ socket.on('state', (s) => {
   else { drawGame(); show('game'); followTurn(); }
 });
 
+const cardsIn = (s) => [...s.dealer.cards, ...s.players.flatMap((p) => p.hands.flatMap((h) => h.cards))];
 const isHost = () => state.you === state.hostId;
 const nameOf = (id) => state.players.find((p) => p.id === id)?.name || '';
 const possessive = (name) => (/[sxz]$/i.test(name) ? name : `${name}s`);
@@ -299,7 +427,13 @@ function drawLobby() {
   $('lobbyList').replaceChildren(...state.players.map((p) => {
     const li = el('li');
     const notes = [p.id === state.you && 'du', p.id === state.hostId && 'värd', !p.connected ? 'frånkopplad' : !state.lineup.includes(p.id) && 'tittar på'].filter(Boolean);
-    li.append(el('span', 'grow', p.name), el('small', '', notes.join(', ')));
+    li.append(avatarEl(p.avatar), el('span', 'grow', p.name), el('small', '', notes.join(', ')));
+    if (p.id === state.you) {
+      const b = el('button', 'btn small', 'Ändra');
+      b.type = 'button';
+      b.onclick = openEditor;
+      li.append(b);
+    }
     return li;
   }));
   document.querySelectorAll('[data-rounds]').forEach((b) => {
@@ -318,43 +452,87 @@ function drawLobby() {
 }
 
 function statusText(me) {
+  const bank = state.bankId === state.you;
   const watching = !me.playing ? (state.mode ? 'Du tittar på den här matchen.' : 'Du tittar på och är med nästa match.') : me.out ? 'Du är ute och tittar på.' : null;
   switch (state.phase) {
-    case 'betting': return watching || (state.betLimits ? 'Lägg din insats' : 'Väntar på de andras insatser');
-    case 'dealing': return 'Korten delas ut';
+    case 'betting': return watching || (bank ? 'Du är dealer. Väntar på insatser.' : state.betLimits ? 'Lägg din insats' : 'Väntar på de andras insatser');
+    case 'dealing': return state.prompt ? (bank ? 'Du är dealer' : `${state.dealer.name} ska dela ut`) : 'Korten delas ut';
+    case 'side': return 'Sidospelen avgörs';
     case 'playing':
       if (state.turn.playerId !== state.you) return `${possessive(nameOf(state.turn.playerId))} tur`;
       return me.hands.length > 1 ? `Din tur, hand ${state.turn.handIndex + 1} av 2` : 'Din tur';
-    case 'dealer': return 'Dealern spelar';
-    default: {
-      if (watching && !me.hands.length) return watching;
-      const net = me.hands.reduce((sum, h) => sum + h.result.net, 0);
-      return net > 0 ? `Du vann ${num(net)}` : net < 0 ? `Du förlorade ${num(-net)}` : 'Lika, du får tillbaka insatsen';
-    }
+    case 'dealer': return bank ? 'Din tur som dealer' : `${possessive(state.dealer.name)} tur`;
+    default: return watching && !me.hands.length ? watching : 'Nästa runda börjar strax';
   }
+}
+
+// Vad dealern säger. Samma replik hela fasen, så att den inte byts vid varje kort.
+const LINES = {
+  betting: ['Lägg era insatser.', 'Var så goda att satsa.', 'Vem känner sig lycklig?', 'Nya kort, nya chanser.'],
+  dealing: ['Inga fler insatser.', 'Lycka till!', 'Då kör vi.'],
+  side: ['Då ser vi på sidospelen.'],
+  playing: ['Kort eller stanna?', 'Ta god tid på dig.', 'Vad blir det?'],
+  dealer: ['Då är det min tur.', 'Nu vänder jag.'],
+};
+function speech() {
+  if (state.phase === 'betting' && state.dealer.isNew) return state.bankId ? 'Ny dealer den här rundan.' : `Hej, jag heter ${state.dealer.name}. Jag tar över bordet.`;
+  if (state.phase === 'betting' && state.reshuffled) return 'Kortleken är omblandad.';
+  if (state.phase === 'results') {
+    if (state.dealer.blackjack) return 'Blackjack!';
+    return state.dealer.value > 21 ? `${state.dealer.value}, jag gick över.` : `Dealern har ${state.dealer.value}.`;
+  }
+  const lines = LINES[state.phase] || [''];
+  return lines[(state.round * 7 + (state.phase === 'playing' ? state.seq : 0)) % lines.length];
+}
+
+function drawBanner(me) {
+  const show = state.phase === 'results' && me.playing && (me.hands.length || state.bankId === me.id);
+  $('banner').hidden = !show;
+  if (!show) return;
+  const net = me.roundNet;
+  const bj = me.hands.some((h) => h.result?.outcome === 'blackjack');
+  $('banner').className = `banner ${net > 0 ? 'plus' : net < 0 ? 'minus' : 'even'}`;
+  $('banner').firstChild.textContent = net > 0 ? (bj ? 'Blackjack!' : 'Du vann') : net < 0 ? 'Du förlorade' : 'Push';
+  $('banner').lastChild.textContent = net ? signed(net) : 'Insatsen tillbaka';
 }
 
 function drawGame() {
   const me = state.players.find((p) => p.id === state.you);
-  $('roundInfo').textContent = `${MODE[state.players.filter((p) => p.playing).length] || ''} · Runda ${state.round} av ${state.totalRounds}`.replace(/^ · /, '');
+  $('roundInfo').textContent = `${isBankMode() ? `${MODE[state.mode]} · ` : ''}Runda ${state.round} av ${state.totalRounds}`;
   $('gameCode').textContent = state.code;
   $('board').replaceChildren(...state.standings.map((p) => {
     const li = el('li', `${p.place === 1 ? 'first' : ''}${p.id === state.you ? ' me' : ''}`);
-    li.append(el('span', 'place', `${p.place}.`), el('span', 'nm', p.name), el('b', '', num(p.chips)));
+    const dots = el('span', 'dots');
+    dots.setAttribute('aria-hidden', 'true');
+    p.history.forEach((h) => dots.append(el('i', h)));
+    li.append(el('span', 'place', `${p.place}.`), avatarEl(p.avatar), el('span', 'nm', p.name), el('b', '', num(p.chips)), dots);
     return li;
   }));
 
-  syncCards($('dealerCards'), state.dealer.cards);
+  const bank = state.players.find((p) => p.id === state.bankId);
+  if (bank) $('dealer').dataset.seat = bank.id;
+  else delete $('dealer').dataset.seat;
+  paintAvatar($('dealerAvatar'), state.dealer.avatar);
+  $('dealerName').textContent = bank ? `${bank.name}${bank.id === state.you ? ' (du)' : ''}` : state.dealer.name;
+  $('dealer').classList.toggle('mine', bank?.id === state.you);
+  $('dealerMoney').textContent = bank ? `Dealer · Saldo ${num(bank.balance)}${bank.connected ? '' : ' · Borta'}` : 'Dealer';
+  $('speech').textContent = speech();
   $('dealerValue').textContent = state.dealer.cards.length ? (state.dealer.blackjack ? 'Blackjack' : String(state.dealer.value)) : '';
-  $('tableNote').textContent = state.phase === 'betting' && state.reshuffled ? 'Kortleken är omblandad.'
-    : ['dealer', 'results'].includes(state.phase) && state.dealer.value > 21 ? 'Dealern gick över 21.' : '';
+  syncDealt();
 
-  drawSeats();
+  drawBanner(me);
   $('status').textContent = statusText(me);
   $('betBox').hidden = !state.betLimits;
+  document.querySelector('.dock').classList.toggle('betting', !!state.betLimits);
   if (state.betLimits) drawBet();
   $('actions').hidden = !state.actions.length;
   document.querySelectorAll('[data-action]').forEach((b) => { b.hidden = !state.actions.includes(b.dataset.action); });
+  $('promptBtn').hidden = !state.prompt?.mine;
+  if (state.prompt) $('promptBtn').textContent = { deal: 'Dela ut korten', flip: 'Vänd kortet', draw: 'Dra ett kort' }[state.prompt.type];
+}
+function syncDealt() {
+  drawSeats();
+  syncCards($('dealerCards'), state.dealer.cards, $('dealerValue'));
 }
 
 // Med många spelare på en liten skärm: följ med till den som spelar
@@ -362,15 +540,15 @@ function followTurn() {
   const id = state.turn?.playerId || (state.phase === 'betting' || state.phase === 'dealer' ? state.phase : shownTurn);
   if (id === shownTurn) return;
   shownTurn = id;
-  const behavior = matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
-  const seat = state.turn && id !== state.you && document.querySelector(`[data-seat="${CSS.escape(id)}"]`);
+  const behavior = calm.matches ? 'auto' : 'smooth';
+  const seat = state.turn && id !== state.you && document.querySelector(`.seats [data-seat="${CSS.escape(id)}"]`);
   if (seat) seat.scrollIntoView({ block: 'nearest', behavior });
   else window.scrollTo({ top: 0, behavior });
 }
 
 function drawSeats() {
   const box = $('seats');
-  const players = state.players.filter((p) => p.playing);
+  const players = state.players.filter((p) => p.playing && p.id !== state.bankId);
   document.querySelector('.felt').dataset.n = players.length;
   const ids = new Set(players.map((p) => p.id));
   [...box.children].forEach((n) => { if (!ids.has(n.dataset.seat)) n.remove(); });
@@ -382,13 +560,21 @@ function drawSeats() {
       const head = el('div', 'seat-head');
       head.append(el('span', 'nm'), el('span', 'tag'));
       const plate = el('div', 'plate');
-      plate.append(head, el('div', 'money'));
-      seat.append(plate, el('div', 'spot'), el('div', 'hands'));
+      const text = el('div', 'plate-text');
+      text.append(head, el('div', 'money'));
+      plate.append(el('span', 'avatar'), text);
+      const sides = el('div', 'sides');
+      sides.append(el('div', 'side pp'), el('div', 'side p3'));
+      const area = el('div', 'area');
+      area.append(el('div', 'spot'), el('div', 'hands'), sides);
+      seat.append(plate, area, el('div', 'side-res'));
       box.append(seat);
     }
     if (box.children[i] !== seat) box.insertBefore(seat, box.children[i]);
     const turn = state.turn?.playerId === p.id;
-    const net = state.phase === 'results' ? p.hands.reduce((sum, h) => sum + h.result.net, 0) : 0;
+    const net = state.phase === 'results' ? p.roundNet : 0;
+    paintAvatar(seat.querySelector('.avatar'), p.avatar);
+    seat.style.setProperty('--pc', Avatar.color(p.avatar));
     seat.className = `seat${net > 0 ? ' won' : ''}${p.hands.length > 1 ? ' split' : ''}${p.id === state.you ? ' me' : ''}${turn ? ' turn' : ''}${p.out ? ' out' : ''}`;
     seat.querySelector('.nm').textContent = p.id === state.you ? `${p.name} (du)` : p.name;
     seat.querySelector('.tag').textContent = p.out ? 'Ute' : !p.connected ? 'Borta' : turn ? 'Spelar'
@@ -399,15 +585,24 @@ function drawSeats() {
     insats.append(el('b', '', p.bet ? num(p.bet) : '–'));
     seat.querySelector('.money').replaceChildren(saldo, insats);
 
-    const spot = seat.querySelector('.spot');
-    spot.hidden = p.hands.length > 0;
+    const dealt = p.hands.filter((h) => h.cards.length); // rutan med marker ligger kvar tills första kortet kommer
+    seat.querySelector('.spot').hidden = dealt.length > 0;
     const mine = p.id === state.you && state.betLimits;
-    if (!mine) drawSpot(p.id, p.bet, false);
+    if (!mine) drawSpots(p.id, p, false);
+    for (const [cls, type] of [['pp', 'pairs'], ['p3', 'plus3']]) {
+      const res = p.sideResults?.find((x) => x.type === type);
+      seat.querySelector(`.${cls}`).classList.toggle('hit', !!res && res.net > 0);
+      seat.querySelector(`.${cls}`).classList.toggle('miss', !!res && res.net <= 0);
+    }
+    seat.querySelector('.sides').classList.toggle('none', dealt.length > 0 && !p.side.pairs && !p.side.plus3);
+    seat.querySelector('.side-res').replaceChildren(...(state.phase === 'side' ? (p.sideResults || []).map((x) => (x.net > 0
+      ? el('span', '', `${x.name} ${x.odds}:1 ${signed(x.net)}`)
+      : el('span', 'no', `${x.type === 'pairs' ? 'Inget par' : 'Ingen 21+3'} ${signed(x.net)}`))) : []));
     Object.entries(seatSpot(players, p)).forEach(([k, v]) => seat.style.setProperty(k, v));
 
     const hands = seat.querySelector('.hands');
-    while (hands.children.length > p.hands.length) hands.lastChild.remove();
-    p.hands.forEach((h, k) => {
+    while (hands.children.length > dealt.length) hands.lastChild.remove();
+    dealt.forEach((h, k) => {
       let n = hands.children[k];
       if (!n) {
         n = el('div', 'hand');
@@ -415,10 +610,9 @@ function drawSeats() {
         hands.append(n);
       }
       n.classList.toggle('now', p.hands.length > 1 && turn && state.turn.handIndex === k);
-      syncCards(n.firstChild, h.cards);
       const info = [el('span', 'value', valueText(h))];
       if (h.result) {
-        const label = { blackjack: 'Blackjack ', bust: 'Över 21 ', push: 'Lika ', win: 'Vinst ', lose: 'Förlust ' }[h.result.outcome];
+        const label = { blackjack: 'Blackjack ', bust: 'Över 21 ', push: 'Push ', win: 'Vinst ', lose: 'Förlust ' }[h.result.outcome];
         info.push(el('span', `res ${h.result.net > 0 ? 'plus' : h.result.net < 0 ? 'minus' : ''}`, label + signed(h.result.net)));
       } else if (h.blackjack) info.push(el('span', '', 'Blackjack'));
       else if (h.value > 21) info.push(el('span', '', 'Över 21'));
@@ -429,65 +623,111 @@ function drawSeats() {
         n.append(chipStack(h.bet));
       }
       n.querySelector('.hand-info').replaceChildren(...info);
+      syncCards(n.firstChild, h.cards, n.querySelector('.hand-info'));
     });
   });
 }
 
-// På breda skärmar sitter spelarna i en båge, med dig så nära mitten som det går
+// På breda skärmar sitter spelarna i en båge. Första platsen är längst till höger, precis
+// som på ett riktigt bord, så att korten delas ut från höger till vänster.
 const SPREAD = { 1: 0, 2: 19, 3: 29, 4: 33, 5: 38, 6: 41 };
 function seatSpot(players, p) {
   const n = players.length;
-  const me = Math.max(0, players.findIndex((x) => x.id === state.you));
-  const slot = (players.indexOf(p) - me + Math.floor((n - 1) / 2) + n) % n;
-  const t = n > 1 ? (slot * 2) / (n - 1) - 1 : 0;
+  const t = n > 1 ? 1 - (players.indexOf(p) * 2) / (n - 1) : 0;
   const x = t * SPREAD[n];
   const lift = 45 * (1 - Math.sqrt(1 - (Math.abs(x) / 50) ** 2));
   return { '--x': `${50 + x}%`, '--lift': `${lift.toFixed(1)}%`, '--tilt': `${(-x * 0.36).toFixed(1)}deg` };
 }
 
+const andList = (ps) => new Intl.ListFormat('sv').format(ps.map((p) => p.name));
+function awardsFor(list) {
+  const top = (key) => {
+    const best = Math.max(...list.map((p) => p.stats[key]));
+    return best > 0 ? [list.filter((p) => p.stats[key] === best), best] : null;
+  };
+  return [
+    ['won', 'Flest vunna rundor', (n) => `${n} st`],
+    ['best', 'Största vinsten', signed],
+    ['blackjacks', 'Flest blackjack', (n) => `${n} st`],
+    ['side', 'Bäst på sidospel', signed],
+  ].map(([key, title, fmt]) => [title, top(key), fmt]).filter(([, t]) => t)
+    .map(([title, [ps, n], fmt]) => ({ title, who: andList(ps), value: fmt(n), avatar: ps[0].avatar }));
+}
+
+let endKey = '';
 function drawFinished() {
   const list = state.standings;
   const top = list.filter((p) => p.place === 1);
+  const me = list.find((p) => p.id === state.you);
+  const broke = list.length > 0 && list.every((p) => p.out);
   $('winner').textContent = !list.length ? 'Matchen är slut'
-    : list.every((p) => p.out) ? 'Dealern tog allas marker'
-      : top.length > 1 ? `Delad vinst: ${top.map((p) => p.name).join(' och ')}` : `${top[0].name} vann matchen`;
-  const steps = list.slice(0, 3);
+    : broke ? 'Huset vann' : top.length > 1 ? 'Delad seger' : me?.place === 1 ? 'Du vann!' : `${top[0].name} vann!`;
+  $('winnerSub').textContent = !list.length ? '' : broke ? 'Alla blev av med sina marker.'
+    : top.length > 1 ? `${andList(top)} har ${num(top[0].chips)} marker var.`
+      : `${num(top[0].chips)} marker${list[1] ? `, ${num(top[0].chips - list[1].chips)} mer än ${list[1].name}` : ''}`;
+  $('champAvatar').replaceChildren(...(broke ? [] : top.slice(0, 3).map((p) => avatarEl(p.avatar))));
+
+  const steps = list.length > 2 ? list.slice(0, 3) : [];
+  $('podium').hidden = !steps.length;
   $('podium').replaceChildren(...[steps[1], steps[0], steps[2]].filter(Boolean).map((p) => {
     const li = el('li', `p${p.place}`);
-    li.append(el('span', 'nm', p.name), el('span', 'chips', `${num(p.chips)} marker`), el('div', 'step-box', p.place));
+    li.append(avatarEl(p.avatar), el('span', 'nm', p.name), el('div', 'step-box', p.place));
     return li;
   }));
-  $('finalList').replaceChildren(...list.slice(3).map((p) => {
+  $('awards').replaceChildren(...awardsFor(list).map((a) => {
     const li = el('li');
-    li.append(el('span', '', `${p.place}.`), el('span', 'grow', p.name), el('small', '', `${num(p.chips)} marker`));
+    const text = el('div');
+    text.append(el('small', '', a.title), el('b', '', a.who), el('span', '', a.value));
+    li.append(avatarEl(a.avatar), text);
+    return li;
+  }));
+  $('finalList').replaceChildren(...list.map((p) => {
+    const li = el('li', p.id === state.you ? 'me' : '');
+    const diff = p.chips - 1000;
+    const text = el('div', 'grow');
+    text.append(el('b', '', p.name), el('small', '', `${p.stats.won} vunna, ${p.stats.lost} förlorade${p.stats.push ? `, ${p.stats.push} push` : ''}`));
+    const sum = el('div', 'sum');
+    sum.append(el('b', '', num(p.chips)), el('small', diff > 0 ? 'plus' : diff < 0 ? 'minus' : '', signed(diff)));
+    li.append(el('span', 'place', `${p.place}.`), avatarEl(p.avatar), text, sum);
     return li;
   }));
   $('again').hidden = !isHost();
   $('againInfo').textContent = isHost() ? '' : `Väntar på att ${nameOf(state.hostId)} startar en ny match.`;
+
+  const key = `${state.code}${state.round}${state.seq}`;
+  if (key !== endKey) {
+    endKey = key;
+    $('confetti').replaceChildren(...(broke || calm.matches ? [] : Array.from({ length: 46 }, (_, i) => {
+      const n = el('i');
+      n.style.cssText = `left:${Math.random() * 100}%;background:${['#F2C14E', '#3B82F6', '#F4F6FB', '#B91C1C'][i % 4]};animation-delay:${Math.random() * 2.5}s;animation-duration:${3 + Math.random() * 2.5}s;rotate:${Math.random() * 180}deg`;
+      return n;
+    })));
+  }
 }
 
+drawProfile();
 [['A', 'S'], ['K', 'H']].forEach(([rank, suit], id) => $('heroCards').append(makeCard({ id, rank, suit })));
 
 // ---------- ljud ----------
 // Jämför förra läget med det nya och spelar det som hände däremellan
 function playSounds(prev, next) {
   if (!prev || prev.code !== next.code) return;
-  const cards = (s) => [...s.dealer.cards, ...s.players.flatMap((p) => p.hands.flatMap((h) => h.cards))];
   if (!['lobby', 'finished'].includes(next.phase)) {
-    const before = new Set(cards(prev).map((c) => c.id));
-    cards(next).filter((c) => !before.has(c.id)).slice(0, 3).forEach((_, i) => Sound.play('card', i * 0.16));
+    const before = new Set(cardsIn(prev).map((c) => c.id));
+    cardsIn(next).filter((c) => !before.has(c.id)).slice(0, 3).forEach((_, i) => Sound.play('card', i * 0.38, 0.25));
     if (prev.dealer.cards[1]?.hidden && next.dealer.cards[1] && !next.dealer.cards[1].hidden) Sound.play('flip');
     const staked = (s) => s.players.reduce((sum, p) => sum + p.bet, 0);
-    if (staked(next) > staked(prev) && next.phase !== 'results') Sound.play('chip');
+    if (staked(next) > staked(prev) && next.phase !== 'results') Sound.play('bet');
+    if (next.phase === 'betting' && prev.phase !== 'betting' && (next.reshuffled || next.round === 1)) Sound.play('shuffle');
   }
+  if (next.phase === 'side' && prev.phase !== 'side' && next.players.some((p) => p.sideResults?.some((r) => r.net > 0))) Sound.play('side');
   if (next.phase === 'results' && prev.phase !== 'results') {
     const me = next.players.find((p) => p.id === next.you);
-    if (me?.hands.length) {
-      const net = me.hands.reduce((sum, h) => sum + h.result.net, 0);
-      Sound.play(me.hands.some((h) => h.result.outcome === 'blackjack') ? 'blackjack' : net > 0 ? 'win' : net < 0 ? 'lose' : 'push');
+    if (me?.hands.length || next.bankId === next.you) {
+      Sound.play(me.hands.some((h) => h.result.outcome === 'blackjack') ? 'blackjack' : me.roundNet > 0 ? 'win' : me.roundNet < 0 ? 'lose' : 'push');
     }
   }
-  const mine = (s) => s.phase === 'playing' && s.turn.playerId === s.you;
+  const mine = (s) => (s.phase === 'playing' && s.turn.playerId === s.you) || !!s.prompt?.mine;
   if (mine(next) && !mine(prev)) Sound.play('turn', 0.15);
   if (next.phase === 'finished' && prev.phase !== 'finished') Sound.play('fanfare');
 }
@@ -504,7 +744,7 @@ setInterval(() => {
   const second = left === null ? null : Math.ceil(left / 1000);
   if (second !== lastTick) {
     lastTick = second;
-    if (second > 0 && second <= 5 && (state.actions.length || state.betLimits)) Sound.play('tick');
+    if (second > 0 && second <= 3 && (state.actions.length || state.betLimits)) Sound.play('tick');
   }
   $('clock').textContent = left === null ? '' : Math.ceil(left / 1000);
   $('clock').classList.toggle('low', left !== null && left < 6000);

@@ -24,7 +24,10 @@ function setup(t, cards, count = 2) {
     for (let i = 0; i < 3000 && room.phase !== phase; i++) t.mock.timers.tick(20);
     assert.equal(room.phase, phase);
   };
-  const act = (m, a) => room.act(m.id, a, room.seq);
+  const act = (m, a) => {
+    room.act(m.id, a, room.seq);
+    while (room.busy) t.mock.timers.tick(20);
+  };
   const go = (...bets) => { p.forEach((m, i) => room.bet(m.id, bets[i] ?? 100)); };
   return { room, p, tick, until, act, go };
 }
@@ -53,6 +56,7 @@ test('dolda kortet lämnar aldrig servern i förväg', (t) => {
   assert.ok(!JSON.stringify(v).includes(p[1].token));
   act(p[0], 'stand');
   act(p[1], 'stand');
+  until('results');
   assert.equal(room.view(p[0].id).dealer.cards[1].rank, '9');
 });
 
@@ -161,7 +165,7 @@ test('dubbelklick på samma beslut räknas en gång', (t) => {
   assert.equal(p[0].hands[0].cards.length, 3);
 });
 
-test('startspelaren roterar', (t) => {
+test('korten delas alltid ut i samma ordning, från höger', (t) => {
   const { room, p, until, act, go } = setup(t, Array(4).fill('10 10 10 9 9 9 9 9').join(' '), 3);
   room.start(p[0].id);
   const starters = [];
@@ -172,7 +176,7 @@ test('startspelaren roterar', (t) => {
     while (room.phase === 'playing') act(room.get(room.turn.playerId), 'stand');
     until('betting');
   }
-  assert.deepEqual(starters, ['Anna', 'Bo', 'Cia', 'Anna']);
+  assert.deepEqual(starters, ['Anna', 'Anna', 'Anna', 'Anna']);
 });
 
 test('spelare utan marker åker ut och matchen slutar när alla är ute', (t) => {
@@ -289,16 +293,13 @@ test('kortleken blandas bara om före en ny runda', (t) => {
 });
 
 test('1v1 tar två spelare och resten tittar på', (t) => {
-  const { room, p, until } = setup(t, '10 10 9 9 7 9', 3);
+  const { room, p } = setup(t, '', 3);
   assert.throws(() => room.setMode(p[1].id, 2), /värden/);
   assert.throws(() => room.setMode(p[0].id, 7), /spelläge/);
   room.setMode(p[0].id, 2);
   room.start(p[0].id);
   assert.deepEqual(p.map((m) => m.playing), [true, true, false]);
   assert.throws(() => room.bet(p[2].id, 10), /inte satsa/);
-  room.bet(p[0].id, 10);
-  room.bet(p[1].id, 10);
-  until('playing');
   assert.equal(room.standings().length, 2);
 });
 
@@ -310,4 +311,134 @@ test('1v1v1 startar bara med tre anslutna', (t) => {
   room.reconnect(p[2].id);
   room.start(p[0].id);
   assert.ok(p.every((m) => m.playing));
+});
+
+const chips = (room) => room.members.filter((m) => m.playing).reduce((s, m) => s + m.balance, 0);
+
+test('1v1: en är dealer, den andra spelar, och rollerna byts varje runda', (t) => {
+  // Runda 1: Anna dealer, Bo får 19 mot 18. Runda 2: Bo dealer, Anna får 17 mot 20.
+  const { room, p, until, act } = setup(t, '10 10 9 8 10 10 7 10');
+  room.setMode(p[0].id, 2);
+  room.start(p[0].id);
+  assert.equal(room.bankId, p[0].id);
+  assert.throws(() => room.bet(p[0].id, 10), /dealer/);
+  room.bet(p[1].id, 100);
+  until('playing');
+  assert.equal(room.turn.playerId, p[1].id);
+  act(p[1], 'stand');
+  until('results');
+  assert.deepEqual(p.map((m) => m.balance), [900, 1100]);
+  assert.deepEqual(p.map((m) => m.roundNet), [-100, 100]);
+  until('betting');
+  assert.equal(room.bankId, p[1].id);
+  room.bet(p[0].id, 50);
+  until('playing');
+  act(p[0], 'stand');
+  until('results');
+  assert.deepEqual(p.map((m) => m.balance), [850, 1150]);
+  assert.equal(chips(room), 2000);
+});
+
+test('1v1: dealern trycker själv, andra kan inte', (t) => {
+  const { room, p } = setup(t, '10 10 9 8');
+  room.setMode(p[0].id, 2);
+  room.start(p[0].id);
+  room.bet(p[1].id, 100);
+  assert.deepEqual(room.view(p[0].id).prompt, { type: 'deal', mine: true });
+  assert.equal(room.view(p[1].id).prompt.mine, false);
+  assert.throws(() => room.dealerAct(p[1].id), /inte dealer/);
+  room.dealerAct(p[0].id);
+  assert.equal(room.prompt, null);
+  assert.equal(p[1].hands[0].cards.length, 1);
+});
+
+test('1v1: insatsen begränsas av dealerns marker och matchen slutar när en är slut', (t) => {
+  const { room, p, until, act } = setup(t, '10 10 9 8');
+  room.setMode(p[0].id, 2);
+  room.start(p[0].id);
+  p[0].balance = 100;
+  assert.throws(() => room.bet(p[1].id, 200), /Ogiltig insats/);
+  room.bet(p[1].id, 100);
+  until('playing');
+  act(p[1], 'stand');
+  until('finished');
+  assert.ok(p[0].out);
+  assert.equal(room.standings()[0].name, 'Bo');
+});
+
+test('1v1: vinsten kan aldrig bli större än dealerns marker', (t) => {
+  const { room, p, until } = setup(t, 'A 10 K 8');
+  room.setMode(p[0].id, 2);
+  room.start(p[0].id);
+  p[0].balance = 100;
+  room.bet(p[1].id, 100);
+  until('results');
+  assert.deepEqual(p.map((m) => m.balance), [0, 1100]);
+});
+
+test('1v1: dealern som lämnar under insatserna ger pengarna tillbaka', (t) => {
+  const { room, p } = setup(t, '', 3);
+  room.setMode(p[0].id, 3);
+  room.start(p[0].id);
+  room.bet(p[1].id, 100, 10, 0);
+  room.leave(p[0].id);
+  assert.equal(room.phase, 'betting');
+  assert.equal(room.round, 1);
+  assert.equal(room.bankId, p[1].id);
+  assert.deepEqual([p[1].balance, p[2].balance], [1000, 1000]);
+  room.leave(p[1].id);
+  assert.equal(room.phase, 'finished');
+});
+
+test('sidospel betalas ut direkt efter utdelningen', (t) => {
+  // Alla kort är spader: Anna 8 8 och dealern 8 ger perfekt par och triss i färg. Bo missar paret.
+  const { room, p, until } = setup(t, '8 10 8 8 9 10');
+  room.start(p[0].id);
+  assert.throws(() => room.bet(p[0].id, 100, 110, 0), /sidospel/);
+  assert.throws(() => room.bet(p[0].id, 500, 5, 0), /sidospel/);
+  room.bet(p[0].id, 100, 10, 10);
+  room.bet(p[1].id, 100, 20, 0);
+  assert.equal(p[0].balance, 880);
+  until('side');
+  assert.deepEqual(p[0].sideResults.map((r) => [r.name, r.net]), [['Perfekt par', 250], ['Triss i färg', 1000]]);
+  assert.deepEqual(p[1].sideResults.map((r) => [r.name, r.net]), [[null, -20]]);
+  assert.deepEqual(p.map((m) => m.balance), [2150, 880]);
+  until('playing');
+});
+
+test('sidospelen betalas av dealern i 1v1', (t) => {
+  const { room, p, until } = setup(t, '8 10 8 9');
+  room.setMode(p[0].id, 2);
+  room.start(p[0].id);
+  room.bet(p[1].id, 100, 10, 10);
+  until('playing');
+  // Paret ger +250 och färgen +50 (alla testkort är spader). Bo har 100 kvar på bordet.
+  assert.deepEqual(p.map((m) => m.balance), [700, 1200]);
+});
+
+test('husets dealer byts ut då och då men inte varje runda', (t) => {
+  const { room, p, until } = setup(t, Array(20).fill('10 10 10 9 9 9').join(' '));
+  room.setRounds(p[0].id, 20);
+  room.start(p[0].id);
+  const names = [];
+  for (let i = 0; i < 20; i++) {
+    names.push(room.view(p[0].id).dealer.name);
+    p.forEach((m) => room.bet(m.id, 10));
+    until('playing');
+    while (room.phase === 'playing') room.act(room.turn.playerId, 'stand', room.seq);
+    until(i < 19 ? 'betting' : 'finished');
+  }
+  const changes = names.filter((n, i) => i && n !== names[i - 1]).length;
+  assert.ok(changes >= 3 && changes <= 6, String(names));
+});
+
+test('namn och avatar kan ändras men inte till ett upptaget namn', (t) => {
+  const { room, p } = setup(t, '');
+  room.setProfile(p[0].id, 'Mellster', { hair: 3, hat: 99, skin: '<script>' });
+  assert.equal(p[0].name, 'Mellster');
+  assert.equal(p[0].avatar.hair, 3);
+  assert.equal(p[0].avatar.hat, 0);
+  assert.equal(p[0].avatar.skin, 0);
+  assert.throws(() => room.setProfile(p[0].id, 'bo', {}), /upptaget/);
+  room.setProfile(p[0].id, 'MELLSTER', {});
 });

@@ -85,23 +85,23 @@ function createGameServer({ timings } = {}) {
     const requireRoom = () => { if (!room) throw new GameError('Du är inte med i något rum.'); };
     const requireNoRoom = () => { if (room) throw new GameError('Du är redan med i ett rum.'); };
 
-    on('create', ({ name, mode = 0 }) => {
+    on('create', ({ name, avatar, mode = 0 }) => {
       requireNoRoom();
       Room.cleanName(name);
       if (!MODES.includes(mode)) throw new GameError('Okänt spelläge.');
       const r = newRoom();
       r.mode = mode;
-      const m = r.join(name);
+      const m = r.join(name, avatar);
       const session = attach(r, m);
       broadcast(r);
       return session;
     });
 
-    on('join', ({ name, code }) => {
+    on('join', ({ name, avatar, code }) => {
       requireNoRoom();
       const r = findRoom(code);
       if (!r) throw new GameError('Det finns inget rum med den koden.');
-      const session = attach(r, r.join(name));
+      const session = attach(r, r.join(name, avatar));
       broadcast(r);
       return session;
     });
@@ -130,7 +130,9 @@ function createGameServer({ timings } = {}) {
     on('mode', ({ mode }) => { requireRoom(); room.setMode(member.id, mode); });
     on('start', () => { requireRoom(); room.start(member.id); });
     on('again', () => { requireRoom(); room.playAgain(member.id); });
-    on('bet', ({ amount }) => { requireRoom(); room.bet(member.id, amount); });
+    on('bet', ({ amount, pairs, plus3 }) => { requireRoom(); room.bet(member.id, amount, pairs, plus3); });
+    on('deal', () => { requireRoom(); room.dealerAct(member.id); });
+    on('profile', ({ name, avatar }) => { requireRoom(); room.setProfile(member.id, name, avatar); });
     on('action', ({ action, seq }) => { requireRoom(); room.act(member.id, action, seq); });
 
     on('react', ({ emoji }) => {
