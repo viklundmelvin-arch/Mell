@@ -5,6 +5,7 @@ const R = require('./rules');
 
 const MAX_PLAYERS = 6;
 const ROUND_CHOICES = [5, 10, 20];
+const MODES = [0, 2, 3, 4, 5, 6]; // 0 = öppet bord för 2–6, annars exakt antal (2 är 1v1)
 const DEFAULT_TIMINGS = {
   bet: 20000,
   turn: 20000,
@@ -31,6 +32,7 @@ class Room {
     this.nextSeat = 1;
     this.phase = 'lobby';
     this.totalRounds = 10;
+    this.mode = 0;
     this.round = 0;
     this.seq = 0; // ökar vid varje nytt beslut, stoppar dubbelklick
     this.dealer = { cards: [], revealed: false };
@@ -172,11 +174,26 @@ class Room {
     this.changed();
   }
 
+  setMode(id, mode) {
+    this.requireHost(id);
+    if (this.phase !== 'lobby') fail('Matchen har redan startat.');
+    if (!MODES.includes(mode)) fail('Okänt spelläge.');
+    this.mode = mode;
+    this.changed();
+  }
+
+  // De som får plats vid bordet i nästa match. Resten tittar på.
+  lineup() {
+    return this.mode ? this.members.filter((m) => m.connected).slice(0, this.mode) : this.members;
+  }
+
   start(id) {
     this.requireHost(id);
     if (this.phase !== 'lobby') fail('Matchen har redan startat.');
-    if (this.members.filter((m) => m.connected).length < 2) fail('Ni måste vara minst 2 spelare.');
-    for (const m of this.members) Object.assign(m, this.blankMatch(true));
+    const need = this.mode || 2;
+    if (this.members.filter((m) => m.connected).length < need) fail(`Ni måste vara minst ${need} spelare.`);
+    const lineup = this.lineup();
+    for (const m of this.members) Object.assign(m, this.blankMatch(lineup.includes(m)));
     this.round = 0;
     this.lastStarterSeat = 0;
     this.shoe.shuffle();
@@ -419,6 +436,8 @@ class Room {
       phase: this.phase,
       round: this.round,
       totalRounds: this.totalRounds,
+      mode: this.mode,
+      lineup: this.phase === 'lobby' ? this.lineup().map((m) => m.id) : [],
       hostId: this.hostId,
       you: forId,
       seq: this.seq,
@@ -456,4 +475,4 @@ class Room {
   }
 }
 
-module.exports = { Room, GameError, MAX_PLAYERS, ROUND_CHOICES, DEFAULT_TIMINGS };
+module.exports = { Room, GameError, MAX_PLAYERS, ROUND_CHOICES, MODES, DEFAULT_TIMINGS };

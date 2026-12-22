@@ -9,7 +9,7 @@ const KEY = 'blackjack-session';
 let state = null;
 let session = null;
 let endsAt = null;
-let wantedBet = 50;
+let wantedBet = 0; // 0 = inga marker framlagda än
 let betting = false;
 let shownTurn = null;
 
@@ -20,6 +20,7 @@ const el = (tag, cls, text) => {
   return n;
 };
 const num = (n) => n.toLocaleString('sv-SE');
+const MODE = { 0: 'Öppet bord', 2: '1v1', 3: '1v1v1', 4: '1v1v1v1', 5: '5 spelare', 6: '6 spelare' };
 const signed = (n) => (n > 0 ? `+${num(n)}` : n < 0 ? `−${num(-n)}` : '±0');
 
 // ---------- session ----------
@@ -134,6 +135,7 @@ $('share').onclick = async () => {
   toast(copied ? 'Länken är kopierad.' : 'Markera länken och kopiera den.');
 };
 document.querySelectorAll('[data-rounds]').forEach((b) => { b.onclick = () => call('rounds', { rounds: Number(b.dataset.rounds) }); });
+document.querySelectorAll('[data-mode]').forEach((b) => { b.onclick = () => call('mode', { mode: Number(b.dataset.mode) }); });
 $('start').onclick = () => call('start');
 $('again').onclick = () => call('again');
 document.querySelectorAll('.leave').forEach((b) => {
@@ -145,21 +147,44 @@ document.querySelectorAll('.leave').forEach((b) => {
 });
 
 // ---------- satsa och spela ----------
-const clampBet = (v) => Math.max(state.betLimits.min, Math.min(state.betLimits.max, v));
-function drawBet() {
-  const { min, max, step } = state.betLimits;
-  Object.assign($('betRange'), { min, max, step, value: clampBet(wantedBet) });
-  $('betGo').textContent = `Satsa ${num(clampBet(wantedBet))}`;
-  $('betDown').disabled = clampBet(wantedBet) <= min;
-  $('betUp').disabled = clampBet(wantedBet) >= max;
+const CHIPS = [500, 100, 50, 10];
+function chipStack(amount) {
+  const stack = el('div', 'stack');
+  let rest = amount;
+  for (const c of CHIPS) {
+    for (; rest >= c && stack.children.length < 6; rest -= c) stack.append(el('span', `chip c${c}`));
+  }
+  [...stack.children].forEach((c, i) => { c.style.zIndex = i; });
+  stack.setAttribute('aria-hidden', 'true');
+  return stack;
 }
-$('betRange').oninput = () => { wantedBet = Number($('betRange').value); drawBet(); };
-$('betDown').onclick = () => { wantedBet = clampBet(clampBet(wantedBet) - 10); drawBet(); };
-$('betUp').onclick = () => { wantedBet = clampBet(clampBet(wantedBet) + 10); drawBet(); };
+function drawBet() {
+  const { max } = state.betLimits;
+  wantedBet = Math.min(wantedBet, max);
+  $('betGo').textContent = wantedBet ? `Satsa ${num(wantedBet)}` : 'Välj marker';
+  $('betGo').disabled = !wantedBet;
+  $('betClear').disabled = !wantedBet;
+  $('betMax').disabled = wantedBet >= max;
+  document.querySelectorAll('[data-chip]').forEach((b) => { b.disabled = wantedBet + Number(b.dataset.chip) > max; });
+  drawSpot(state.you, wantedBet, true);
+}
+function setBet(v) { wantedBet = v; drawBet(); }
+document.querySelectorAll('[data-chip]').forEach((b) => { b.onclick = () => setBet(wantedBet + Number(b.dataset.chip)); });
+$('betClear').onclick = () => setBet(0);
+$('betMax').onclick = () => setBet(state.betLimits.max);
+
+// Rutan på filten där markerna läggs innan korten delas ut
+function drawSpot(id, amount, pending) {
+  const spot = document.querySelector(`[data-seat="${CSS.escape(id)}"] .spot`);
+  if (!spot || spot.dataset.amount === String(amount)) return;
+  spot.dataset.amount = amount;
+  spot.replaceChildren(...(amount ? [chipStack(amount)] : []));
+  spot.classList.toggle('pending', !!pending);
+}
 $('betGo').onclick = () => {
   if (betting) return;
   betting = true;
-  call('bet', { amount: clampBet(wantedBet) }).then(() => { betting = false; });
+  call('bet', { amount: wantedBet }).then(() => { betting = false; });
 };
 document.querySelectorAll('[data-action]').forEach((b) => {
   b.onclick = () => call('action', { action: b.dataset.action, seq: state.seq });
@@ -242,7 +267,7 @@ function drawLobby() {
   $('lobbyCount').textContent = `Spelare (${state.players.length} av 6)`;
   $('lobbyList').replaceChildren(...state.players.map((p) => {
     const li = el('li');
-    const notes = [p.id === state.you && 'du', p.id === state.hostId && 'värd', !p.connected && 'frånkopplad'].filter(Boolean);
+    const notes = [p.id === state.you && 'du', p.id === state.hostId && 'värd', !p.connected ? 'frånkopplad' : !state.lineup.includes(p.id) && 'tittar på'].filter(Boolean);
     li.append(el('span', 'grow', p.name), el('small', '', notes.join(', ')));
     return li;
   }));
@@ -250,14 +275,19 @@ function drawLobby() {
     b.setAttribute('aria-pressed', Number(b.dataset.rounds) === state.totalRounds);
     b.disabled = !isHost();
   });
-  const enough = state.players.filter((p) => p.connected).length >= 2;
+  document.querySelectorAll('[data-mode]').forEach((b) => {
+    b.setAttribute('aria-pressed', Number(b.dataset.mode) === state.mode);
+    b.disabled = !isHost();
+  });
+  const need = state.mode || 2;
+  const enough = state.players.filter((p) => p.connected).length >= need;
   $('start').hidden = !isHost();
   $('start').disabled = !enough;
-  $('lobbyInfo').textContent = !enough ? 'Ni måste vara minst 2 spelare.' : isHost() ? '' : `Väntar på att ${nameOf(state.hostId)} startar matchen.`;
+  $('lobbyInfo').textContent = !enough ? `${state.mode ? MODE[state.mode] : 'Matchen'} kräver ${state.mode ? '' : 'minst '}${need} spelare. Dela länken så fler kan gå med.` : isHost() ? '' : `Väntar på att ${nameOf(state.hostId)} startar matchen.`;
 }
 
 function statusText(me) {
-  const watching = !me.playing ? 'Du tittar på och är med nästa match.' : me.out ? 'Du är ute och tittar på.' : null;
+  const watching = !me.playing ? (state.mode ? 'Du tittar på den här matchen.' : 'Du tittar på och är med nästa match.') : me.out ? 'Du är ute och tittar på.' : null;
   switch (state.phase) {
     case 'betting': return watching || (state.betLimits ? 'Lägg din insats' : 'Väntar på de andras insatser');
     case 'dealing': return 'Korten delas ut';
@@ -275,7 +305,7 @@ function statusText(me) {
 
 function drawGame() {
   const me = state.players.find((p) => p.id === state.you);
-  $('roundInfo').textContent = `Runda ${state.round} av ${state.totalRounds}`;
+  $('roundInfo').textContent = `${MODE[state.players.filter((p) => p.playing).length] || ''} · Runda ${state.round} av ${state.totalRounds}`.replace(/^ · /, '');
   $('gameCode').textContent = state.code;
   $('board').replaceChildren(...state.standings.map((p) => {
     const li = el('li', `${p.place === 1 ? 'first' : ''}${p.id === state.you ? ' me' : ''}`);
@@ -310,6 +340,7 @@ function followTurn() {
 function drawSeats() {
   const box = $('seats');
   const players = state.players.filter((p) => p.playing);
+  document.querySelector('.felt').dataset.n = players.length;
   const ids = new Set(players.map((p) => p.id));
   [...box.children].forEach((n) => { if (!ids.has(n.dataset.seat)) n.remove(); });
   players.forEach((p, i) => {
@@ -319,12 +350,15 @@ function drawSeats() {
       seat.dataset.seat = p.id;
       const head = el('div', 'seat-head');
       head.append(el('span', 'nm'), el('span', 'tag'));
-      seat.append(head, el('div', 'money'), el('div', 'hands'));
+      const plate = el('div', 'plate');
+      plate.append(head, el('div', 'money'));
+      seat.append(plate, el('div', 'spot'), el('div', 'hands'));
       box.append(seat);
     }
     if (box.children[i] !== seat) box.insertBefore(seat, box.children[i]);
     const turn = state.turn?.playerId === p.id;
-    seat.className = `seat${p.id === state.you ? ' me' : ''}${turn ? ' turn' : ''}${p.out ? ' out' : ''}`;
+    const net = state.phase === 'results' ? p.hands.reduce((sum, h) => sum + h.result.net, 0) : 0;
+    seat.className = `seat${net > 0 ? ' won' : ''}${p.hands.length > 1 ? ' split' : ''}${p.id === state.you ? ' me' : ''}${turn ? ' turn' : ''}${p.out ? ' out' : ''}`;
     seat.querySelector('.nm').textContent = p.id === state.you ? `${p.name} (du)` : p.name;
     seat.querySelector('.tag').textContent = p.out ? 'Ute' : !p.connected ? 'Borta' : turn ? 'Spelar'
       : state.phase === 'betting' && p.bet ? 'Klar' : '';
@@ -333,6 +367,12 @@ function drawSeats() {
     const insats = el('span', '', 'Insats ');
     insats.append(el('b', '', p.bet ? num(p.bet) : '–'));
     seat.querySelector('.money').replaceChildren(saldo, insats);
+
+    const spot = seat.querySelector('.spot');
+    spot.hidden = p.hands.length > 0;
+    const mine = p.id === state.you && state.betLimits;
+    if (!mine) drawSpot(p.id, p.bet, false);
+    Object.entries(seatSpot(players, p)).forEach(([k, v]) => seat.style.setProperty(k, v));
 
     const hands = seat.querySelector('.hands');
     while (hands.children.length > p.hands.length) hands.lastChild.remove();
@@ -352,9 +392,26 @@ function drawSeats() {
       } else if (h.blackjack) info.push(el('span', '', 'Blackjack'));
       else if (h.value > 21) info.push(el('span', '', 'Över 21'));
       else if (h.doubled) info.push(el('span', '', 'Dubblad'));
-      n.lastChild.replaceChildren(...info);
+      if (!n.dataset.bet || n.dataset.bet !== String(h.bet)) {
+        n.dataset.bet = h.bet;
+        n.querySelector('.stack')?.remove();
+        n.append(chipStack(h.bet));
+      }
+      n.querySelector('.hand-info').replaceChildren(...info);
     });
   });
+}
+
+// På breda skärmar sitter spelarna i en båge, med dig så nära mitten som det går
+const SPREAD = { 1: 0, 2: 19, 3: 29, 4: 33, 5: 38, 6: 41 };
+function seatSpot(players, p) {
+  const n = players.length;
+  const me = Math.max(0, players.findIndex((x) => x.id === state.you));
+  const slot = (players.indexOf(p) - me + Math.floor((n - 1) / 2) + n) % n;
+  const t = n > 1 ? (slot * 2) / (n - 1) - 1 : 0;
+  const x = t * SPREAD[n];
+  const lift = 45 * (1 - Math.sqrt(1 - (Math.abs(x) / 50) ** 2));
+  return { '--x': `${50 + x}%`, '--lift': `${lift.toFixed(1)}%`, '--tilt': `${(-x * 0.36).toFixed(1)}deg` };
 }
 
 function drawFinished() {
@@ -377,6 +434,8 @@ function drawFinished() {
   $('again').hidden = !isHost();
   $('againInfo').textContent = isHost() ? '' : `Väntar på att ${nameOf(state.hostId)} startar en ny match.`;
 }
+
+[['A', 'S'], ['K', 'H']].forEach(([rank, suit], id) => $('heroCards').append(makeCard({ id, rank, suit })));
 
 setInterval(() => {
   const left = endsAt === null || !state ? null : Math.max(0, endsAt - performance.now());

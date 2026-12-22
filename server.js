@@ -125,6 +125,7 @@ function createGameServer({ timings } = {}) {
     });
 
     on('rounds', ({ rounds }) => { requireRoom(); room.setRounds(member.id, rounds); });
+    on('mode', ({ mode }) => { requireRoom(); room.setMode(member.id, mode); });
     on('start', () => { requireRoom(); room.start(member.id); });
     on('again', () => { requireRoom(); room.playAgain(member.id); });
     on('bet', ({ amount }) => { requireRoom(); room.bet(member.id, amount); });

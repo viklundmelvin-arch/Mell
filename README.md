@@ -47,6 +47,7 @@ npm test
 - Dealern vänder sitt kort men drar inga fler om ingen hand återstår att slå.
 - Ett avbrott på under 4 sekunder, till exempel en omladdad sida, räknas inte som frånkoppling. Värdskapet flyttas efter 30 sekunder, eller direkt om värden lämnar.
 - Åskådare räknas in i rummets 6 platser.
+- Spelläget (1v1, 1v1v1 och så vidare) bestämmer hur många som spelar. De som gick med först får platserna, resten tittar på. "Öppet 2–6" tar med alla.
 
 ## Filer
 

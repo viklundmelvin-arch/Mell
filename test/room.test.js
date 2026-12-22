@@ -287,3 +287,27 @@ test('kortleken blandas bara om före en ny runda', (t) => {
   assert.equal(room.shoe.shuffles, 2); // vid matchstart och före rundan
   assert.ok(room.view(p[0].id).reshuffled);
 });
+
+test('1v1 tar två spelare och resten tittar på', (t) => {
+  const { room, p, until } = setup(t, '10 10 9 9 7 9', 3);
+  assert.throws(() => room.setMode(p[1].id, 2), /värden/);
+  assert.throws(() => room.setMode(p[0].id, 7), /spelläge/);
+  room.setMode(p[0].id, 2);
+  room.start(p[0].id);
+  assert.deepEqual(p.map((m) => m.playing), [true, true, false]);
+  assert.throws(() => room.bet(p[2].id, 10), /inte satsa/);
+  room.bet(p[0].id, 10);
+  room.bet(p[1].id, 10);
+  until('playing');
+  assert.equal(room.standings().length, 2);
+});
+
+test('1v1v1 startar bara med tre anslutna', (t) => {
+  const { room, p } = setup(t, '', 3);
+  room.setMode(p[0].id, 3);
+  room.disconnect(p[2].id);
+  assert.throws(() => room.start(p[0].id), /minst 3/);
+  room.reconnect(p[2].id);
+  room.start(p[0].id);
+  assert.ok(p.every((m) => m.playing));
+});

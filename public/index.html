@@ -16,6 +16,7 @@
   <div id="toast" class="toast" role="alert" hidden></div>
 
   <main id="home" class="page" hidden>
+    <div id="heroCards" class="hero-cards" aria-hidden="true"></div>
     <h1>Blackjack med kompisar</h1>
     <p class="lead">Alla spelar mot samma dealer. Flest marker när sista rundan är slut vinner.</p>
     <button id="resume" class="btn wide" type="button" hidden></button>
@@ -44,7 +45,16 @@
     </div>
     <h2 id="lobbyCount"></h2>
     <ul id="lobbyList" class="people"></ul>
-    <fieldset id="rounds" class="rounds">
+    <fieldset class="choices">
+      <legend>Spelläge</legend>
+      <button type="button" class="btn" data-mode="2">1v1</button>
+      <button type="button" class="btn" data-mode="3">1v1v1</button>
+      <button type="button" class="btn" data-mode="4">1v1v1v1</button>
+      <button type="button" class="btn" data-mode="5">5 spelare</button>
+      <button type="button" class="btn" data-mode="6">6 spelare</button>
+      <button type="button" class="btn" data-mode="0">Öppet 2–6</button>
+    </fieldset>
+    <fieldset id="rounds" class="choices">
       <legend>Antal rundor</legend>
       <button type="button" class="btn" data-rounds="5">5</button>
       <button type="button" class="btn" data-rounds="10">10</button>
@@ -62,21 +72,37 @@
       <button class="btn quiet leave" type="button">Lämna</button>
     </header>
     <aside class="board" aria-label="Topplista"><h2>Topplista</h2><ol id="board"></ol></aside>
-    <section class="table" aria-label="Spelbord">
+    <section class="table" aria-label="Spelbord"><div class="felt">
+      <div class="shoe" aria-hidden="true"></div>
       <div class="dealer">
+        <div class="tray" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
         <div class="dealer-head"><h2>Dealern</h2><span id="dealerValue" class="value"></span><p id="tableNote" class="note"></p></div>
         <div id="dealerCards" class="cards big"></div>
       </div>
+      <svg class="print wide-print" viewBox="0 0 640 150" aria-hidden="true">
+        <path id="arc1" d="M70 22 Q320 92 570 22" fill="none"/>
+        <path id="arc2" d="M52 74 Q320 152 588 74" fill="none"/>
+        <path class="band" d="M46 48 Q320 128 594 48 A19 19 0 0 1 604 85 Q320 168 36 85 A19 19 0 0 1 46 48Z"/>
+        <text class="t1"><textPath href="#arc1" startOffset="50%">BLACKJACK BETALAR 3 TILL 2</textPath></text>
+        <text class="t2"><textPath href="#arc2" startOffset="50%">DEALERN DRAR TILL 16 OCH STANNAR PÅ 17</textPath></text>
+      </svg>
+      <svg class="print small-print" viewBox="0 0 320 34" aria-hidden="true">
+        <path id="arc3" d="M10 12 Q160 40 310 12" fill="none"/>
+        <text class="t1"><textPath href="#arc3" startOffset="50%">BLACKJACK BETALAR 3 TILL 2</textPath></text>
+      </svg>
       <div id="seats" class="seats"></div>
-    </section>
+    </div></section>
     <footer class="dock">
       <div class="status-row"><p id="status" role="status"></p><span id="clock" class="clock" aria-hidden="true"></span></div>
       <div class="bar" aria-hidden="true"><i id="bar"></i></div>
       <div id="betBox" class="bet-box" hidden>
-        <div class="bet-line">
-          <button type="button" class="btn step" id="betDown" aria-label="Sänk insatsen med 10">−</button>
-          <input type="range" id="betRange" aria-label="Insats">
-          <button type="button" class="btn step" id="betUp" aria-label="Höj insatsen med 10">+</button>
+        <div class="bet-line" role="group" aria-label="Lägg till marker">
+          <button type="button" class="chip c10" data-chip="10" aria-label="Lägg till 10">10</button>
+          <button type="button" class="chip c50" data-chip="50" aria-label="Lägg till 50">50</button>
+          <button type="button" class="chip c100" data-chip="100" aria-label="Lägg till 100">100</button>
+          <button type="button" class="chip c500" data-chip="500" aria-label="Lägg till 500">500</button>
+          <button type="button" class="btn small" id="betClear">Rensa</button>
+          <button type="button" class="btn small" id="betMax">Max</button>
         </div>
         <button type="button" id="betGo" class="btn primary wide"></button>
       </div>
