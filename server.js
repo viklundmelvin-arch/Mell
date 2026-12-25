@@ -2,20 +2,35 @@
 const http = require('node:http');
 const os = require('node:os');
 const path = require('node:path');
+const fs = require('node:fs');
+const zlib = require('node:zlib');
 const crypto = require('node:crypto');
 const express = require('express');
 const { Server } = require('socket.io');
-const { Room, GameError, MODES, STAKES } = require('./game/room');
+const { Room, GameError, MODES, STAKES, MAX_PLAYERS } = require('./game/room');
 
 const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // utan I, O, 0 och 1 som lätt förväxlas
 const MAX_ROOMS = 500;
 const EMPTY_ROOM_MS = 10 * 60 * 1000;
 const EMOJIS = ['👏', '😂', '😱', '😭', '🔥', '🍀'];
 
+// 3D-biblioteket är stort, så det packas en gång och skickas komprimerat
+const LIB = Object.fromEntries(['three.module.js', 'three.core.js'].map((name) => [name,
+  zlib.gzipSync(fs.readFileSync(path.join(__dirname, 'node_modules/three/build', name)))]));
+const LIB_TAG = `"three-${JSON.parse(fs.readFileSync(path.join(__dirname, 'node_modules/three/package.json'), 'utf8')).version}"`;
+
 function createGameServer({ timings } = {}) {
   const app = express();
   app.disable('x-powered-by');
   app.get('/halsa', (_req, res) => res.send('ok'));
+  app.get('/three/:file', (req, res, next) => {
+    const body = Object.hasOwn(LIB, req.params.file) && LIB[req.params.file];
+    if (!body) return next();
+    res.set({ 'Content-Type': 'text/javascript; charset=utf-8', 'Cache-Control': 'public, max-age=86400', ETag: LIB_TAG, Vary: 'Accept-Encoding' });
+    if (req.fresh) return res.status(304).end();
+    if (!req.acceptsEncodings('gzip')) return res.send(zlib.gunzipSync(body));
+    return res.set('Content-Encoding', 'gzip').send(body);
+  });
   app.use(express.static(path.join(__dirname, 'public')));
 
   const server = http.createServer(app);
@@ -87,19 +102,18 @@ function createGameServer({ timings } = {}) {
     const requireRoom = () => { if (!room) throw new GameError('You are not in a room.'); };
     const requireNoRoom = () => { if (room) throw new GameError('You are already in a room.'); };
 
-    on('create', ({ name, avatar, mode = 0, level = 0, bots = 0 }) => {
+    on('create', ({ name, avatar, mode = 0, level = 0, bots = 0, open = false }) => {
       requireNoRoom();
       Room.cleanName(name);
       if (!MODES.includes(mode)) throw new GameError('Unknown game mode.');
       if (!STAKES[level]) throw new GameError('Unknown stakes.');
       const r = newRoom();
-      Object.assign(r, { mode, level, stakes: STAKES[level] });
+      Object.assign(r, { mode, level, stakes: STAKES[level], public: open === true });
       const m = r.join(name, avatar);
       const session = attach(r, m);
-      // Spela direkt: bordet fylls med datorspelare och matchen börjar
+      // Spela ensam: bordet fylls med datorspelare
       if (Number.isInteger(bots) && bots > 0) {
         for (let i = 0; i < Math.min(bots, 5); i++) r.addBot(m.id);
-        r.start(m.id);
       }
       broadcast(r);
       return session;
@@ -137,6 +151,13 @@ function createGameServer({ timings } = {}) {
     on('rounds', ({ rounds }) => { requireRoom(); room.setRounds(member.id, rounds); });
     on('mode', ({ mode }) => { requireRoom(); room.setMode(member.id, mode); });
     on('stakes', ({ level }) => { requireRoom(); room.setStakes(member.id, level); });
+    // Öppna bord som vem som helst får sätta sig vid
+    on('rooms', () => ({
+      rooms: [...rooms.values()].filter((r) => r.public && r.anyoneConnected() && (r.members.length < MAX_PLAYERS || (r.phase === 'lobby' && r.members.some((m) => m.bot))))
+        .slice(0, 30).map((r) => ({ code: r.code, host: r.get(r.hostId)?.name || '', avatar: r.get(r.hostId)?.avatar || null, mode: r.mode, level: r.level, waiting: r.phase === 'lobby', people: r.members.filter((m) => !m.bot && !m.left).length, bots: r.members.filter((m) => m.bot).length })),
+    }));
+    on('sit', ({ seat }) => { requireRoom(); room.sit(member.id, seat); });
+    on('public', ({ open }) => { requireRoom(); room.setPublic(member.id, open); });
     on('addbot', () => { requireRoom(); room.addBot(member.id); });
     on('removebot', ({ id }) => { requireRoom(); room.removeBot(member.id, id); });
     on('ready', () => { requireRoom(); room.ready(member.id); });

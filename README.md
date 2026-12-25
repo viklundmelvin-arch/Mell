@@ -18,7 +18,15 @@ Real-time blackjack for 2–6 players. Play chips only.
 
 A tournament starts at the level the host picks and moves up one level per stage, up to Legend. Each level has its own table: green, blue, burgundy, black and purple.
 
-**Play now** starts a table with three bots, and the host can add bots to any empty seat. Bots only see what a player would see, and a friend who joins a full room takes a bot's seat.
+## The salon
+
+You walk into a 3D bar and fly to your table, then tap a chair to choose where you sit. A browser without WebGL shows a flat table instead. Rooms are private by default. The host can make a room public, and then anyone can find it under **Play with friends > Join room**.
+
+**To bet,** tap your circle and then your chips. Tap PP or 21+3 and then your chips for a side bet. If time runs out, the chips you have placed count.
+
+**The Salon Pass** unlocks frames, chairs and card backs as you level up through six tiers, from Bronze to Black. Memberships (Guest, Gold and Black) are free. There are no payments in the game.
+
+**Tournament** and **Solo casino table** can be played against bots, and the host can add bots to any empty seat. Bots only see what a player would see, and a friend who joins a full room takes a bot's seat.
 
 Tap 💡 for tips: the move with the best odds is marked on your turn. Levels and trophies are saved in your own browser.
 
@@ -79,6 +87,6 @@ npm test
 - `game/room.js` – rooms, stakes, turns, rebuys, the tournament, and what each player may see
 - `game/bots.js` – the bots
 - `server.js` – web server, Socket.IO and chat
-- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `strategy.js` knows the best move, `career.js` keeps levels and trophies, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
+- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `strategy.js` knows the best move, `career.js` keeps levels, trophies and the pass, `scene.js` builds the 3D bar with [Three.js](https://threejs.org), `portrait.js` draws the house dealers, `music.js` plays the jazz trio, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
 - `public/ljud/` – recorded card and chip sounds from [Kenney](https://kenney.nl) (Casino Audio, CC0)
 - `test/` – automated tests

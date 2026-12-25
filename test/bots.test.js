@@ -92,12 +92,47 @@ test('nästa runda börjar direkt när alla riktiga spelare är klara', (t) => {
   assert.equal(room.round, 2);
 });
 
-test('spela direkt startar en match mot datorspelare', async (t) => {
+test('stolar går att välja och byta', (t) => {
+  const { room, me } = table(t, 1);
+  const friend = room.join('Bo');
+  const bot = room.members.find((m) => m.bot);
+  assert.deepEqual([me.seat, bot.seat, friend.seat], [1, 2, 3]);
+  room.sit(me.id, 6);
+  assert.deepEqual(room.members.map((m) => m.seat), [2, 3, 6]);
+  assert.throws(() => room.sit(me.id, 3), /taken/);
+  for (const bad of [0, 7, 1.5, '2', null]) assert.throws(() => room.sit(me.id, bad), /Unknown/);
+  room.sit(me.id, 2);
+  assert.equal(bot.seat, 6);
+  assert.equal(room.join('Cia').seat, 1); // lägsta lediga stolen
+  room.start(me.id);
+  assert.throws(() => room.sit(me.id, 4), /before the match/);
+});
+
+test('bara offentliga rum syns i listan', async (t) => {
+  const game = createGameServer();
+  await new Promise((r) => { game.server.listen(0, r); });
+  const url = `http://localhost:${game.server.address().port}`;
+  const [a, b, c] = [0, 1, 2].map(() => io(url, { transports: ['websocket'], forceNew: true }));
+  t.after(async () => { [a, b, c].forEach((s) => s.close()); await game.close(); });
+  const open = await a.emitWithAck('create', { name: 'Anna', open: true });
+  const secret = await b.emitWithAck('create', { name: 'Bo' });
+  const list = async () => (await c.emitWithAck('rooms', {})).rooms.map((r) => r.code);
+  assert.deepEqual(await list(), [open.code]);
+  await b.emitWithAck('public', { open: true });
+  await a.emitWithAck('public', { open: false });
+  assert.deepEqual(await list(), [secret.code]);
+  const lib = await fetch(`${url}/three/three.module.js`);
+  assert.equal(lib.headers.get('content-encoding'), 'gzip');
+  assert.match(await lib.text(), /three\.core\.js/);
+  assert.equal((await fetch(`${url}/three/package.json`)).status, 404);
+});
+
+test('ett nytt bord kan fyllas med datorspelare direkt', async (t) => {
   const game = createGameServer();
   await new Promise((r) => { game.server.listen(0, r); });
   const s = io(`http://localhost:${game.server.address().port}`, { transports: ['websocket'] });
   t.after(async () => { s.close(); await game.close(); });
-  const state = new Promise((r) => { s.on('state', (v) => v.phase === 'betting' && r(v)); });
+  const state = new Promise((r) => { s.on('state', (v) => v.players.length === 4 && r(v)); });
   const reply = await s.emitWithAck('create', { name: 'Anna', bots: 3 });
   assert.ok(reply.ok, reply.error);
   const v = await state;

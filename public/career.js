@@ -2,7 +2,31 @@
 // Spelarens egen karriär: erfarenhet, nivå och troféer. Sparas bara i den här webbläsaren.
 const Career = (() => {
   const KEY = 'blackjack-karriar';
-  const TITLES = ['Newcomer', 'Regular', 'Card shark', 'High roller', 'VIP', 'Legend'];
+  const TITLES = ['Bronze', 'Silver', 'Gold', 'Platinum', 'Diamond', 'Black'];
+  const TIER_FROM = [1, 5, 10, 15, 20, 25];
+  // Passet: vad varje nivå låser upp. member = bara med medlemskap.
+  const PASS = [
+    { level: 2, kind: 'back', index: 1, name: 'Burgundy card back' },
+    { level: 3, kind: 'frame', index: 3, name: 'Sapphire frame', member: true },
+    { level: 4, kind: 'chair', index: 3, name: 'Burgundy velvet chair' },
+    { level: 5, kind: 'frame', index: 1, name: 'Silver frame' },
+    { level: 6, kind: 'back', index: 2, name: 'Emerald card back', member: true },
+    { level: 8, kind: 'back', index: 3, name: 'Onyx card back' },
+    { level: 9, kind: 'chair', index: 4, name: 'Ivory leather chair' },
+    { level: 10, kind: 'frame', index: 2, name: 'Gold frame' },
+    { level: 12, kind: 'frame', index: 4, name: 'Ruby frame', member: true },
+    { level: 14, kind: 'chair', index: 5, name: 'Black and gold chair', member: true },
+    { level: 16, kind: 'back', index: 4, name: 'Ivory card back', member: true },
+    { level: 18, kind: 'frame', index: 5, name: 'Diamond frame' },
+    { level: 20, kind: 'back', index: 5, name: 'Royal violet card back' },
+    { level: 25, kind: 'frame', index: 6, name: 'Black frame' },
+  ];
+  const CLUBS = [
+    { name: 'Guest', perks: ['Every game and every table', 'The free rewards in the pass'] },
+    { name: 'Gold', perks: ['Member rewards in the pass', '25% more XP'] },
+    { name: 'Black', perks: ['Everything in Gold', 'Double XP', 'The Black frame from day one'] },
+  ];
+  const BOOST = [1, 1.25, 2];
   const TROPHIES = [
     ['first', '🥂', 'First win', 'Win a hand'],
     ['natural', '🂡', 'Natural', 'Get a blackjack'],
@@ -19,7 +43,7 @@ const Career = (() => {
     ['cup', '🏆', 'Champion', 'Win a tournament'],
     ['hundred', '💯', 'Part of the furniture', 'Play 100 rounds'],
   ].map(([id, icon, name, how]) => ({ id, icon, name, how }));
-  const blank = { xp: 0, rounds: 0, won: 0, blackjacks: 0, streak: 0, best: 0, matches: 0, cups: 0, trophies: [] };
+  const blank = { xp: 0, rounds: 0, won: 0, blackjacks: 0, streak: 0, best: 0, matches: 0, cups: 0, club: 0, back: 0, trophies: [] };
   let me = { ...blank };
   try {
     const old = JSON.parse(localStorage.getItem(KEY)) || {};
@@ -27,6 +51,8 @@ const Career = (() => {
       if (k === 'trophies') me.trophies = TROPHIES.map((t) => t.id).filter((id) => Array.isArray(old.trophies) && old.trophies.includes(id));
       else if (Number.isFinite(old[k]) && old[k] >= 0) me[k] = Math.floor(old[k]);
     }
+    me.club = Math.min(2, me.club);
+    me.back = Math.min(5, me.back);
   } catch { me = { ...blank }; }
   const save = () => { try { localStorage.setItem(KEY, JSON.stringify(me)); } catch { /* privat läge */ } };
 
@@ -35,17 +61,25 @@ const Career = (() => {
     let n = 1;
     let left = xp;
     while (left >= 100 + 25 * n) { left -= 100 + 25 * n; n++; }
-    return { n, have: left, need: 100 + 25 * n, title: TITLES[Math.min(TITLES.length - 1, Math.floor(n / 5))] };
+    return { n, have: left, need: 100 + 25 * n, tier: TIER_FROM.findLastIndex((x) => n >= x), title: TITLES[TIER_FROM.findLastIndex((x) => n >= x)] };
   }
+
+  // Allt utanför passet är fritt från början
+  function has(kind, index) {
+    if (kind === 'frame' && index === 6 && me.club === 2) return true;
+    const item = PASS.find((x) => x.kind === kind && x.index === index);
+    return !item || (level().n >= item.level && (!item.member || me.club > 0));
+  }
+  const lock = (kind, index) => { const x = PASS.find((i) => i.kind === kind && i.index === index); return x && !has(kind, index) ? `Level ${x.level}${x.member && !me.club ? ', members' : ''}` : ''; };
 
   // Räknar in det som hände och svarar med nya troféer och om nivån ökade
   function add(xp, ids) {
     const before = level().n;
-    me.xp += xp;
+    me.xp += Math.round(xp * BOOST[me.club]);
     const fresh = [...new Set(ids)].filter((id) => !me.trophies.includes(id));
     me.trophies.push(...fresh);
     save();
-    return { trophies: TROPHIES.filter((t) => fresh.includes(t.id)), level: level().n > before ? level() : null };
+    return { trophies: TROPHIES.filter((t) => fresh.includes(t.id)), level: level().n > before ? level() : null, items: PASS.filter((x) => x.level > before && x.level <= level().n && has(x.kind, x.index)) };
   }
   function round(state) {
     const p = state.players.find((x) => x.id === state.you);
@@ -74,5 +108,10 @@ const Career = (() => {
     if (cup) me.cups++;
     return add(cup ? 250 : 100, cup ? ['match', 'cup'] : ['match']);
   }
-  return { TROPHIES, level, round, match, get stats() { return me; } };
+  return {
+    TROPHIES, PASS, CLUBS, TITLES, TIER_FROM, level, round, match, has, lock,
+    join(club) { me.club = club; if (!has('back', me.back)) me.back = 0; save(); },
+    wear(back) { if (has('back', back)) { me.back = back; save(); } },
+    get stats() { return me; },
+  };
 })();

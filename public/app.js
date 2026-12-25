@@ -9,7 +9,7 @@ let state = null;
 let session = null;
 let endsAt = null;
 const wanted = { main: 0, pairs: 0, plus3: 0 }; // 0 = inga marker framlagda än
-let target = 'main';
+let target = null; // cirkeln som markerna läggs i: main, pairs eller plus3
 let betting = false;
 let shownTurn = null;
 let animate = false; // första läget efter anslutning ritas utan animation
@@ -44,6 +44,9 @@ const PROFILE = 'blackjack-profil';
 let profile = null;
 try { profile = JSON.parse(localStorage.getItem(PROFILE)); } catch { /* privat läge */ }
 profile = { name: typeof profile?.name === 'string' ? profile.name : '', avatar: profile?.avatar ? Avatar.clean(profile.avatar) : Avatar.random() };
+// Det som inte är upplåst går inte att ha på sig
+function fitProfile() { for (const k of ['chair', 'frame']) if (!Career.has(k, profile.avatar[k])) profile.avatar[k] = 0; }
+fitProfile();
 function saveProfile() { try { localStorage.setItem(PROFILE, JSON.stringify(profile)); } catch { /* privat läge */ } }
 // svg() bygger bara på kontrollerade heltal, aldrig på text från andra spelare
 function paintAvatar(node, avatar) {
@@ -51,6 +54,8 @@ function paintAvatar(node, avatar) {
   if (node.dataset.key === key) return node;
   node.dataset.key = key;
   node.innerHTML = avatar ? Avatar.svg(avatar) : '';
+  if (avatar?.frame) node.dataset.frame = avatar.frame;
+  else delete node.dataset.frame;
   node.style.setProperty('--pc', avatar ? Avatar.color(avatar) : '');
   return node;
 }
@@ -78,7 +83,10 @@ function drawEditor() {
   $('editorOptions').replaceChildren(...Array.from({ length: p.count }, (_, i) => {
     const b = el('button', p.colors ? 'swatch' : 'thumb');
     b.type = 'button';
-    b.setAttribute('aria-label', `${p.label} ${i + 1}`);
+    const lock = Career.lock(part, i);
+    b.setAttribute('aria-label', `${p.label} ${i + 1}${lock ? `, locked: ${lock}` : ''}`);
+    b.disabled = !!lock;
+    if (lock) b.dataset.lock = lock;
     b.setAttribute('aria-pressed', draft[part] === i);
     if (p.colors) b.style.background = p.colors[i];
     else b.append(avatarEl({ ...draft, [part]: i }));
@@ -86,7 +94,7 @@ function drawEditor() {
     return b;
   }));
 }
-$('editorRandom').onclick = () => { draft = Avatar.random(); drawEditor(); };
+$('editorRandom').onclick = () => { draft = { ...Avatar.random(), chair: draft.chair, frame: draft.frame }; drawEditor(); };
 $('editorCancel').onclick = () => $('editor').close();
 $('editorForm').onsubmit = async (e) => {
   e.preventDefault();
@@ -108,6 +116,7 @@ function drawProfile() {
 }
 $('homeAvatar').onclick = openEditor;
 $('homeEdit').onclick = openEditor;
+$('lobbyEdit').onclick = openEditor;
 
 // ?rum= finns i äldre länkar
 { const q = new URLSearchParams(location.search); $('code').value = (q.get('room') || q.get('rum') || '').slice(0, 4).toUpperCase(); }
@@ -207,9 +216,8 @@ async function submitHome(event, data) {
   const res = await call(event, { ...profile, ...data });
   if (res.ok) enter(res);
 }
-$('homeForm').onsubmit = (e) => {
+$('side-join').onsubmit = (e) => {
   e.preventDefault();
-  if (!$('code').value.trim()) return toast('Choose a game or enter a room code.');
   if ($('code').value.trim().length !== 4) { $('code').focus(); return toast('The code has 4 characters.'); }
   submitHome('join', { code: $('code').value });
 };
@@ -235,15 +243,190 @@ function modeCards(box, onPick) {
     box.append(b);
   }
 }
-$('quick').onclick = () => {
-  // Direkt till bordet, även utan namn
-  if (!$('name').value.trim()) $('name').value = 'Player';
-  submitHome('create', { mode: 0, bots: 3 });
+// Nivåerna är desamma som STAKES på servern
+const LEVELS = ['Casual', 'Regular', 'High roller', 'VIP', 'Legend'];
+function levelCards(box, list, current, onPick) {
+  box.replaceChildren(...list.map((l, i) => {
+    const b = el('button', 'level');
+    b.dataset.felt = i;
+    b.type = 'button';
+    b.append(el('b', '', l.name), el('span', '', `${tiny(l.min)}–${tiny(l.max)}`), el('small', '', `Buy-in ${tiny(l.buyIn)}`));
+    b.setAttribute('aria-pressed', i === current);
+    b.disabled = !onPick;
+    b.onclick = () => onPick(i);
+    return b;
+  }));
+}
+const pick = { tab: 'cup', side: 'create', level: 0, mode: 2, open: 0 };
+function drawHome() {
+  document.querySelectorAll('[data-tab]').forEach((b) => {
+    const on = b.dataset.tab === pick.tab;
+    b.setAttribute('aria-selected', on);
+    b.tabIndex = on ? 0 : -1;
+    $(`pane-${b.dataset.tab}`).hidden = !on;
+  });
+  document.querySelectorAll('[data-side]').forEach((b) => {
+    b.setAttribute('aria-pressed', b.dataset.side === pick.side);
+    $(`side-${b.dataset.side}`).hidden = b.dataset.side !== pick.side;
+  });
+  levelCards($('cupLevels'), LEVELS.map((name, i) => ({ name, min: 10 ** (i + 1), max: 10 ** (i + 2), buyIn: 10 ** (i + 3) })), pick.level, (i) => {
+    pick.level = i;
+    document.documentElement.dataset.level = i;
+    window.Lounge?.level(i);
+    drawHome();
+    $('cupLevels').children[i].focus({ preventScroll: true });
+  });
+  document.querySelectorAll('#homeModes .mode').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.mode) === pick.mode));
+  document.querySelectorAll('#openPick [data-open]').forEach((b) => b.setAttribute('aria-pressed', Number(b.dataset.open) === pick.open));
+  $('createBtn').textContent = `Create ${pick.open ? 'public' : 'private'} room`;
+  loadRooms();
+}
+document.querySelectorAll('[data-tab]').forEach((b) => { b.onclick = () => { pick.tab = b.dataset.tab; drawHome(); }; });
+$('homeTabs').onkeydown = (e) => {
+  const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  if (!step) return;
+  const tabs = [...$('homeTabs').children];
+  const next = tabs[(tabs.indexOf(document.activeElement) + step + tabs.length) % tabs.length];
+  next.click();
+  next.focus();
 };
+document.querySelectorAll('[data-side]').forEach((b) => { b.onclick = () => { pick.side = b.dataset.side; drawHome(); }; });
+document.querySelectorAll('#openPick [data-open]').forEach((b) => { b.onclick = () => { pick.open = Number(b.dataset.open); drawHome(); }; });
+document.querySelectorAll('#lobbyOpen [data-open]').forEach((b) => { b.onclick = () => call('public', { open: b.dataset.open === '1' }); });
+$('cupSolo').onclick = () => submitHome('create', { mode: TOURNAMENT, level: pick.level, bots: 5 });
+$('cupFriends').onclick = () => submitHome('create', { mode: TOURNAMENT, level: pick.level });
+$('quick').onclick = () => submitHome('create', { mode: 0, level: pick.level, bots: 3 });
+$('createBtn').onclick = () => submitHome('create', { mode: pick.mode, open: pick.open === 1 });
 $('rulesBtn').onclick = () => $('rules').showModal();
-modeCards($('homeModes'), (mode) => submitHome('create', { mode }));
+modeCards($('homeModes'), (mode) => { pick.mode = mode; drawHome(); });
 modeCards($('lobbyModes'), (mode) => call('mode', { mode }));
-if ($('code').value) $('homeForm').insertBefore($('joinBox'), $('newBox')); // inbjuden: koden först
+if ($('code').value) Object.assign(pick, { tab: 'play', side: 'join' }); // inbjuden: koden först
+
+// Öppna rum hämtas bara när listan syns
+let roomTimer;
+function loadRooms() {
+  clearTimeout(roomTimer);
+  if ($('home').hidden || pick.tab !== 'play' || pick.side !== 'join') return;
+  roomTimer = setTimeout(loadRooms, 4000);
+  if (document.hidden || !socket.connected) return;
+  socket.timeout(4000).emit('rooms', {}, (err, res) => {
+    if (err || !res.ok) return;
+    const key = JSON.stringify(res.rooms);
+    if ($('roomList').dataset.key === key) return;
+    $('roomList').dataset.key = key;
+    $('roomList').replaceChildren(...(res.rooms.length ? res.rooms.map((x) => {
+      const li = el('li');
+      const text = el('div', 'grow');
+      text.append(el('b', '', `${possessive(x.host)} table`), el('small', '', `${x.mode ? MODE[x.mode] : 'Casino table'} · ${LEVELS[x.level]} · ${x.people + x.bots} of 6${x.waiting ? '' : ' · Playing now'}`));
+      const b = el('button', 'btn small', x.waiting ? 'Join' : 'Watch');
+      b.type = 'button';
+      b.setAttribute('aria-label', `${b.textContent} ${possessive(x.host)} table`);
+      b.onclick = () => submitHome('join', { code: x.code });
+      li.append(avatarEl(x.avatar), text, b);
+      return li;
+    }) : [el('li', 'none', 'No public rooms right now. Create one and be the first.')]));
+  });
+}
+
+// ---------- salongen i 3D ----------
+const wideHome = matchMedia('(min-width: 960px)');
+let lastShown = null;
+function frameScene() {
+  if (!window.Lounge) return;
+  if (!$('lobby').hidden) {
+    const f = $('floor').getBoundingClientRect();
+    window.Lounge.frame({ left: f.left, top: 84, width: f.width, height: f.height - 100 });
+    placeChairs();
+  } else if (!$('home').hidden) {
+    const panel = document.querySelector('#home .panel').getBoundingClientRect();
+    window.Lounge.frame(wideHome.matches ? { left: 0, top: 0, width: panel.left, height: innerHeight } : { left: 0, top: 0, width: innerWidth, height: innerHeight * 0.42 });
+  }
+}
+function showScene(id) {
+  const on = id === 'home' || id === 'lobby';
+  $('scene').hidden = !on;
+  document.body.classList.toggle('in-salon', on);
+  Music.level(on ? 1 : 0.5);
+  if (id !== lastShown && window.Lounge) {
+    if (!on) window.Lounge.stop();
+    else {
+      if (id === 'home') window.Lounge.home();
+      frameScene();
+      if (id === 'lobby' && lastShown === 'home') fly();
+      else if (id === 'lobby') window.Lounge.lobby();
+      window.Lounge.start();
+    }
+  }
+  if (id === 'home' && id !== lastShown) drawHome();
+  if (id === 'game' && lastShown === 'lobby' && !calm.matches) {
+    $('game').classList.add('sit-down');
+    setTimeout(() => $('game').classList.remove('sit-down'), 1400);
+  }
+  lastShown = id;
+}
+async function fly() {
+  document.body.classList.add('flying');
+  $('skipFlight').hidden = false;
+  await window.Lounge.fly();
+  document.body.classList.remove('flying');
+  $('skipFlight').hidden = true;
+}
+$('skipFlight').onclick = () => window.Lounge.skip();
+window.addEventListener('lounge', () => {
+  document.body.classList.add('has-3d');
+  const id = lastShown;
+  lastShown = null;
+  window.Lounge.level(Number(document.documentElement.dataset.level) || 0);
+  if (id) showScene(id);
+  if (state?.phase === 'lobby') drawChairs();
+});
+addEventListener('resize', frameScene);
+
+// Stolarna runt bordet. Tryck på en ledig stol för att sätta dig där.
+for (let i = 1; i <= 6; i++) {
+  const b = el('button', 'chair-btn');
+  b.type = 'button';
+  b.dataset.chair = i;
+  b.append(el('span', 'avatar'), el('b'), el('small'));
+  b.onclick = () => {
+    const p = state.players.find((x) => x.seat === i);
+    if (p?.id === state.you) return openEditor();
+    Sound.play('bet');
+    call('sit', { seat: i });
+  };
+  $('chairs').append(b);
+}
+function placeChairs() {
+  const f = $('floor').getBoundingClientRect();
+  [...$('chairs').children].forEach((b, k) => {
+    let at;
+    if (window.Lounge) at = window.Lounge.spot(k + 1);
+    else {
+      const a = (12 + k * 31.2) * Math.PI / 180;
+      at = { x: f.left + f.width * (0.5 + Math.cos(a) * 0.38), y: f.height * (0.36 + Math.sin(a) * 0.42) };
+    }
+    b.style.left = `${at.x - f.left}px`;
+    b.style.top = `${at.y}px`;
+  });
+}
+function drawChairs() {
+  [...$('chairs').children].forEach((b, k) => {
+    const p = state.players.find((x) => x.seat === k + 1);
+    const mine = p?.id === state.you;
+    b.className = `chair-btn${mine ? ' me' : p ? '' : ' free'}`;
+    b.disabled = !!p && !p.bot && !mine;
+    paintAvatar(b.children[0], p?.avatar || null);
+    if (!p) b.children[0].textContent = '+';
+    b.children[1].textContent = p ? p.name : 'Sit here';
+    const note = !p ? '' : mine ? 'You' : p.bot ? 'Bot' : !p.connected ? 'Offline' : !state.lineup.includes(p.id) ? 'Watching' : p.id === state.hostId ? 'Host' : '';
+    b.children[2].textContent = note;
+    b.setAttribute('aria-label', `Seat ${k + 1}: ${!p ? 'free, sit here' : mine ? 'you, edit your avatar' : p.bot ? `${p.name}, bot, take this seat` : p.name}`);
+  });
+  window.Lounge?.chairs([1, 2, 3, 4, 5, 6].map((n) => { const p = state.players.find((x) => x.seat === n); return p && Avatar.chair(p.avatar); }));
+  placeChairs();
+}
+$('botAdd').onclick = () => call('addbot');
+$('botDrop').onclick = () => call('removebot', { id: state.players.findLast((p) => p.bot).id });
 
 $('share').onclick = async () => {
   const url = $('link').value;
@@ -292,31 +475,37 @@ const roomFor = (t) => {
 };
 function drawBet() {
   for (const t of ['pairs', 'plus3', 'main']) wanted[t] = Math.min(wanted[t], roomFor(t));
-  document.querySelectorAll('[data-target]').forEach((b) => {
-    b.setAttribute('aria-pressed', b.dataset.target === target);
-    b.querySelector('b').textContent = wanted[b.dataset.target] ? num(wanted[b.dataset.target]) : '–';
-  });
-  $('betGo').textContent = wanted.main ? `Bet ${num(totalBet())}` : 'Choose a bet';
+  $('betGo').textContent = wanted.main ? `Bet ${num(totalBet())}` : 'No bet yet';
   $('betGo').disabled = !wanted.main;
   $('betClear').disabled = !totalBet();
-  $('betMax').disabled = wanted[target] >= roomFor(target);
+  $('betMax').disabled = !target || wanted[target] >= roomFor(target);
   document.querySelectorAll('[data-x]').forEach((b) => {
     b.textContent = tiny(chipWorth(b));
     b.setAttribute('aria-label', `Add ${num(chipWorth(b))}`);
-    b.disabled = wanted[target] + chipWorth(b) > roomFor(target);
+    b.disabled = !target || wanted[target] + chipWorth(b) > roomFor(target);
   });
   drawSpots(state.you, { bet: wanted.main, side: wanted }, true);
+  $('status').textContent = target ? `${SPOTS[target].name}: now tap your chips` : wanted.main ? 'Same bet again, or tap your circle' : 'Tap your circle to bet';
+  for (const [t, { cls, name }] of Object.entries(SPOTS)) {
+    const b = seatOf(state.you)?.querySelector(`.${cls}`);
+    if (!b) continue;
+    b.disabled = false;
+    b.classList.toggle('picked', t === target);
+    b.setAttribute('aria-pressed', t === target);
+    b.setAttribute('aria-label', `${name}, ${wanted[t] ? num(wanted[t]) : 'no chips yet'}`);
+    b.onclick = () => { target = t; Sound.play('chip'); drawBet(); };
+  }
 }
+const SPOTS = { main: { cls: 'spot', name: 'Main bet' }, pairs: { cls: 'pp', name: 'Perfect Pairs' }, plus3: { cls: 'p3', name: '21+3' } };
 function setBet(v) { if (v > wanted[target]) Sound.play('chip'); wanted[target] = v; drawBet(); }
-document.querySelectorAll('[data-target]').forEach((b) => { b.onclick = () => { target = b.dataset.target; drawBet(); }; });
 document.querySelectorAll('[data-x]').forEach((b) => {
   b.onclick = () => {
     setBet(wanted[target] + chipWorth(b));
-    const spot = document.querySelector(`.seat.me .${{ main: 'spot', pairs: 'pp', plus3: 'p3' }[target]}`);
+    const spot = document.querySelector(`.seat.me .${SPOTS[target].cls}`);
     Fx.fly(b.getBoundingClientRect(), spot?.getBoundingClientRect(), { n: 1, cls: b.className.replace('chip', ''), size: 40 });
   };
 });
-$('betClear').onclick = () => { Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 }); target = 'main'; drawBet(); };
+$('betClear').onclick = () => { Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 }); drawBet(); };
 $('betMax').onclick = () => setBet(roomFor(target));
 $('oddsBtn').onclick = () => $('odds').showModal();
 
@@ -329,6 +518,7 @@ function drawSpots(id, p, pending) {
     if (spot.dataset.amount === String(amount)) continue;
     spot.dataset.amount = amount;
     spot.replaceChildren(...(amount ? [chipStack(amount)] : cls === 'spot' ? [] : [el('small', '', cls === 'pp' ? 'PP' : '21+3')]));
+    if (pending && amount) spot.append(el('em', 'amt', tiny(amount)));
     spot.classList.toggle('pending', !!pending);
   }
 }
@@ -338,7 +528,7 @@ $('betGo').onclick = () => {
   call('bet', { amount: wanted.main, pairs: wanted.pairs, plus3: wanted.plus3 }).then((r) => {
     betting = false;
     // Sidospelen ligger inte kvar av misstag till nästa runda
-    if (r.ok) { wanted.pairs = wanted.plus3 = 0; target = 'main'; }
+    if (r.ok) { wanted.pairs = wanted.plus3 = 0; target = null; }
   });
 };
 $('promptBtn').onclick = () => call('deal');
@@ -463,6 +653,7 @@ function show(id) {
   const changed = $(id).hidden;
   for (const p of ['home', 'lobby', 'game', 'finished']) $(p).hidden = p !== id;
   if (changed) window.scrollTo(0, 0);
+  showScene(id);
 }
 
 let moved = [];
@@ -474,8 +665,10 @@ socket.on('state', (s) => {
   if (state && (state.code !== s.code || state.stakes.min !== s.stakes.min)) Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 });
   playSounds(state, s);
   const prev = state && state.code === s.code ? state : null;
-  const level = LEVELS.indexOf(s.stakes.name);
-  document.documentElement.dataset.level = Math.max(0, level);
+  const level = Math.max(0, LEVELS.indexOf(s.stakes.name));
+  if (document.documentElement.dataset.level !== String(level)) window.Lounge?.level(level);
+  document.documentElement.dataset.level = level;
+  if (!s.betLimits) target = null;
   animate = !!state && state.code === s.code && !document.hidden;
   seen = new Set(state ? cardsIn(state).map((c) => c.id) : []);
   newCards = 0;
@@ -492,8 +685,6 @@ socket.on('state', (s) => {
   placeChat();
 });
 
-// Bordet byter färg med insatsnivån
-const LEVELS = ['Casual', 'Regular', 'High roller', 'VIP', 'Legend'];
 const rectOf = (n) => { const r = n?.getBoundingClientRect(); return r?.width ? r : null; };
 const seatOf = (id) => document.querySelector(`.seats [data-seat="${CSS.escape(id)}"]`);
 const COLORS = ['c100', 'c50', '', 'c20'];
@@ -573,46 +764,14 @@ const possessive = (name) => `${name}'s`;
 function drawLobby() {
   $('lobbyCode').textContent = state.code;
   $('link').value = `${location.origin}/?room=${state.code}`;
-  $('lobbyCount').textContent = `Players (${state.players.length} of 6)`;
-  $('lobbyList').replaceChildren(...state.players.map((p) => {
-    const li = el('li');
-    const notes = [p.bot && 'bot', p.id === state.you && 'you', p.id === state.hostId && 'host', !p.connected ? 'offline' : !state.lineup.includes(p.id) && 'watching'].filter(Boolean);
-    li.append(avatarEl(p.avatar), el('span', 'grow', p.name), el('small', '', notes.join(', ')));
-    if (p.id === state.you) {
-      const b = el('button', 'btn small', 'Edit');
-      b.type = 'button';
-      b.onclick = openEditor;
-      li.append(b);
-    }
-    if (p.bot && isHost()) {
-      const b = el('button', 'btn small', 'Remove');
-      b.type = 'button';
-      b.setAttribute('aria-label', `Remove ${p.name}`);
-      b.onclick = () => call('removebot', { id: p.id });
-      li.append(b);
-    }
-    return li;
-  }), ...Array.from({ length: Math.max(0, 6 - state.players.length) }, (_, i) => {
-    const li = el('li', 'open');
-    li.append(el('span', 'avatar'), el('span', 'grow', 'Open seat'));
-    if (i === 0 && isHost()) {
-      const b = el('button', 'btn small', 'Add bot');
-      b.type = 'button';
-      b.onclick = () => call('addbot');
-      li.append(b);
-    }
-    return li;
-  }));
-  $('levels').replaceChildren(...state.levels.map((l, i) => {
-    const b = el('button', 'level');
-    b.dataset.felt = i;
-    b.type = 'button';
-    b.append(el('b', '', l.name), el('span', '', `${tiny(l.min)}–${tiny(l.max)}`), el('small', '', `Buy-in ${tiny(l.buyIn)}`));
-    b.setAttribute('aria-pressed', i === state.level);
-    b.disabled = !isHost();
-    b.onclick = () => call('stakes', { level: i });
-    return b;
-  }));
+  drawChairs();
+  const bots = state.players.filter((p) => p.bot).length;
+  $('botAdd').hidden = $('botDrop').hidden = !isHost();
+  $('botAdd').disabled = state.players.length >= 6;
+  $('botDrop').disabled = !bots;
+  $('seatHint').textContent = state.players.length < 6 || bots ? 'Tap a chair to choose where you sit' : 'The table is full';
+  document.querySelectorAll('#lobbyOpen [data-open]').forEach((b) => { b.setAttribute('aria-pressed', (b.dataset.open === '1') === state.public); b.disabled = !isHost(); });
+  levelCards($('levels'), state.levels, state.level, isHost() ? (level) => call('stakes', { level }) : null);
   $('rounds').hidden = state.mode === TOURNAMENT;
   $('ladder').hidden = !state.ladder;
   if (state.ladder) {
@@ -753,6 +912,8 @@ function drawCareer() {
   bar.firstChild.style.width = `${(have / need) * 100}%`;
   $('career').replaceChildren(el('b', 'lvl', n), el('span', 'career-title', title), el('span', 'career-count', `🏆 ${Career.stats.trophies.length} of ${Career.TROPHIES.length}`), bar);
   $('career').setAttribute('aria-label', `Level ${n}, ${title}. Show your trophies`);
+  $('clubNow').textContent = Career.stats.club ? `You are a ${Career.CLUBS[Career.stats.club].name} member` : 'Free while the salon is new';
+  drawBacks();
 }
 $('career').onclick = () => {
   const c = Career.stats;
@@ -772,13 +933,79 @@ $('career').onclick = () => {
   }));
   $('careerBox').showModal();
 };
+// Kortens baksida är din egen, de andra ser sin
+const BACKS = [['Navy', '#0F2352', '#0A1735'], ['Burgundy', '#5E1022', '#33060F'], ['Emerald', '#0B4A37', '#052A1F'], ['Onyx', '#1A1C24', '#08090D'], ['Ivory', '#D9CBAA', '#5A431C'], ['Royal violet', '#3B1F78', '#1C0C40']];
+const backArt = (i) => {
+  const [, base, core] = BACKS[i];
+  const line = i === 4 ? '#8E6B2A' : '#B58A35';
+  const gold = i === 4 ? '#7A5516' : '#F2C14E';
+  const svg = `<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 140'><defs><pattern id='p' width='10' height='10' patternUnits='userSpaceOnUse' patternTransform='rotate(45)'><path d='M0 0h10v10H0z' fill='${base}'/><path d='M0 0h10M0 0v10' stroke='${line}' stroke-width='1.2'/><circle cx='5' cy='5' r='1.2' fill='${gold}'/></pattern></defs><path d='M0 0h100v140H0z' fill='url(#p)'/><rect x='5' y='5' width='90' height='130' rx='4' fill='none' stroke='${gold}' stroke-width='1.5'/><circle cx='50' cy='70' r='22' fill='${core}' stroke='#F2C14E' stroke-width='2'/><path d='M50 56c5 7 12 10 12 17a6.5 6.5 0 0 1-10.5 5l2 6h-7l2-6A6.5 6.5 0 0 1 38 73c0-7 7-10 12-17z' fill='#F2C14E'/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+};
+function drawBacks() {
+  document.documentElement.style.setProperty('--card-back', backArt(Career.stats.back));
+  $('backs').replaceChildren(...BACKS.map(([name], i) => {
+    const b = el('button', 'back-btn');
+    b.type = 'button';
+    const lock = Career.lock('back', i);
+    b.style.backgroundImage = backArt(i);
+    b.disabled = !!lock;
+    b.setAttribute('aria-pressed', Career.stats.back === i);
+    b.setAttribute('aria-label', `${name}${lock ? `, locked: ${lock}` : ''}`);
+    if (lock) b.append(el('span', '', lock.replace(', members', ' ★')));
+    b.onclick = () => { Career.wear(i); drawBacks(); };
+    return b;
+  }));
+}
+function openPass() {
+  const { n, tier, title, need, have } = Career.level();
+  $('passNow').textContent = `You are level ${n} in the ${title} tier. ${need - have} XP to the next level.`;
+  $('tiers').replaceChildren(...Career.TITLES.map((t, i) => {
+    const li = el('li', i === tier ? 'now' : i < tier ? 'done' : '');
+    li.dataset.tier = i;
+    li.append(el('b', '', t), el('small', '', `Level ${Career.TIER_FROM[i]}`));
+    return li;
+  }));
+  $('passList').replaceChildren(...Career.PASS.map((x) => {
+    const got = Career.has(x.kind, x.index);
+    const li = el('li', got ? 'got' : '');
+    let art;
+    if (x.kind === 'back') { art = el('span', 'mini-back'); art.style.backgroundImage = backArt(x.index); }
+    else if (x.kind === 'chair') { art = el('span', 'mini-chair'); art.innerHTML = CHAIR_ART; art.style.setProperty('--chair', Avatar.PARTS.find((p) => p.key === 'chair').colors[x.index]); }
+    else art = avatarEl({ ...profile.avatar, frame: x.index });
+    const text = el('div', 'grow');
+    text.append(el('b', '', x.name), el('small', '', x.member ? 'Members' : 'Free'));
+    li.append(el('span', 'lvl', x.level), art, text, el('span', 'state', got ? 'Unlocked' : x.member && !Career.stats.club ? 'Locked ★' : 'Locked'));
+    return li;
+  }));
+  $('passBox').showModal();
+}
+$('passBtn2').onclick = openPass;
+function drawClubs() {
+  $('clubs').replaceChildren(...Career.CLUBS.map((c, i) => {
+    const box = el('section', 'club');
+    box.dataset.club = i;
+    const list = el('ul');
+    c.perks.forEach((p) => list.append(el('li', '', p)));
+    const mine = Career.stats.club === i;
+    const b = el('button', `btn wide${i ? ' gold' : ''}`, mine ? 'Your membership' : i ? `Join ${c.name} for free` : 'Back to Guest');
+    b.type = 'button';
+    b.disabled = mine;
+    b.onclick = () => { Career.join(i); fitProfile(); saveProfile(); drawProfile(); drawCareer(); drawClubs(); };
+    box.append(el('h3', '', c.name), list, b);
+    return box;
+  }));
+}
+$('clubBtn').onclick = () => { drawClubs(); $('clubBox').showModal(); };
+
 // En i taget, efter att rundans egna effekter har fått synas
 const prizes = [];
 let prizeTimer = null;
 function award(res, wait) {
   if (!res) return;
   prizes.push(...res.trophies.map((t) => [t.icon, t.name, t.how]));
-  if (res.level) prizes.push(['⭐', `Level ${res.level.n}`, res.level.title]);
+  if (res.level) prizes.push(['⭐', `Level ${res.level.n}`, `${res.level.title} tier`]);
+  prizes.push(...res.items.map((x) => ['🎁', x.name, 'New in your pass']));
   drawCareer();
   if (prizes.length && !prizeTimer) prizeTimer = setTimeout(nextPrize, wait);
 }
@@ -807,6 +1034,8 @@ async function keepAwake() {
   try { awake = await navigator.wakeLock.request('screen'); awake.addEventListener('release', () => { awake = null; }); } catch { /* inte tillåtet, spelet fungerar ändå */ }
 }
 
+// En vadderad stol sedd bakifrån, i den färg spelaren har valt
+const CHAIR_ART = '<svg viewBox="0 0 120 70" aria-hidden="true"><path d="M10 4Q60 -6 110 4Q119 34 104 58Q60 74 16 58Q1 34 10 4Z" fill="var(--chair)"/><path d="M10 4Q60 -6 110 4Q119 34 104 58Q60 74 16 58Q1 34 10 4Z" fill="url(#chairShade)"/><path d="M14 9Q60 0 106 9Q113 34 100 54Q60 68 20 54Q7 34 14 9Z" fill="none" stroke="#D2A04A" stroke-width="1.6" stroke-dasharray="1 4" stroke-linecap="round"/><g fill="#D2A04A"><circle cx="38" cy="26" r="2"/><circle cx="60" cy="23" r="2"/><circle cx="82" cy="26" r="2"/><circle cx="49" cy="42" r="2"/><circle cx="71" cy="42" r="2"/></g></svg>';
 const shownChips = new Map();
 function drawGame() {
   const me = state.players.find((p) => p.id === state.you);
@@ -846,7 +1075,16 @@ function drawGame() {
   const bank = state.players.find((p) => p.id === state.bankId);
   if (bank) $('dealer').dataset.seat = bank.id;
   else delete $('dealer').dataset.seat;
-  paintAvatar($('dealerAvatar'), state.dealer.avatar);
+  // Husets dealer har ett porträtt, en spelare som är dealer har sin avatar
+  const face = state.dealer.house;
+  if (Number.isInteger(face) && face >= 0 && face < Portrait.count) {
+    if ($('dealerAvatar').dataset.key !== `house${face}`) {
+      $('dealerAvatar').dataset.key = `house${face}`;
+      delete $('dealerAvatar').dataset.frame;
+      $('dealerAvatar').innerHTML = Portrait.svg(face);
+    }
+  } else paintAvatar($('dealerAvatar'), state.dealer.avatar);
+  $('dealer').classList.toggle('house', Number.isInteger(face));
   $('dealerName').textContent = bank ? `${bank.name}${bank.id === state.you ? ' (you)' : ''}` : state.dealer.name;
   $('dealer').classList.toggle('mine', bank?.id === state.you);
   $('dealerMoney').textContent = bank ? `Dealer · Balance ${num(bank.balance)}${bank.connected ? '' : ' · Away'}` : `Bets ${tiny(state.stakes.min)}–${tiny(state.stakes.max)}`;
@@ -928,10 +1166,13 @@ function drawSeats() {
       text.lastChild.append(saldo, insats);
       plate.append(ring, text);
       const sides = el('div', 'sides');
-      sides.append(el('div', 'side pp'), el('div', 'side p3'));
+      const press = (cls) => { const b = el('button', cls); b.type = 'button'; b.disabled = true; return b; };
+      sides.append(press('side pp'), press('side p3'));
+      const chair = el('div', 'chair');
+      chair.innerHTML = CHAIR_ART;
       const area = el('div', 'area');
-      area.append(el('div', 'spot'), el('div', 'hands'), sides);
-      seat.append(plate, area, el('div', 'side-res'));
+      area.append(press('spot'), el('div', 'hands'), sides);
+      seat.append(plate, area, el('div', 'side-res'), chair);
       box.append(seat);
     }
     if (box.children[i] !== seat) box.insertBefore(seat, box.children[i]);
@@ -939,6 +1180,7 @@ function drawSeats() {
     const net = state.phase === 'results' ? p.roundNet : 0;
     paintAvatar(seat.querySelector('.avatar'), p.avatar);
     seat.style.setProperty('--pc', Avatar.color(p.avatar));
+    seat.style.setProperty('--chair', Avatar.chair(p.avatar));
     seat.className = `seat${net > 0 ? ' won' : ''}${p.hands.length > 1 ? ' split' : ''}${p.id === state.you ? ' me' : ''}${turn ? ' turn' : ''}${p.out ? ' out' : ''}`;
     seat.querySelector('.nm').textContent = p.id === state.you ? `${p.name} (you)` : p.name;
     seat.querySelector('.tag').textContent = p.rebought ? 'Back soon' : p.out ? 'Out' : !p.connected ? 'Away' : turn ? 'Playing'
@@ -949,7 +1191,10 @@ function drawSeats() {
     const dealt = p.hands.filter((h) => h.cards.length); // rutan med marker ligger kvar tills första kortet kommer
     seat.querySelector('.spot').hidden = dealt.length > 0;
     const mine = p.id === state.you && state.betLimits;
-    if (!mine) drawSpots(p.id, p, false);
+    if (!mine) {
+      drawSpots(p.id, p, false);
+      seat.querySelectorAll('.spot, .side').forEach((b) => { b.disabled = true; b.classList.remove('picked'); });
+    }
     for (const [cls, type] of [['pp', 'pairs'], ['p3', 'plus3']]) {
       const res = p.sideResults?.find((x) => x.type === type);
       seat.querySelector(`.${cls}`).classList.toggle('hit', !!res && res.net > 0);
@@ -1133,18 +1378,7 @@ $('chatForm').onsubmit = async (e) => {
 setChatLog([]);
 drawProfile();
 drawCareer();
-['10', 'J', 'Q', 'K', 'A'].forEach((rank, id) => {
-  const c = makeCard({ id, rank, suit: 'S' });
-  c.style.setProperty('--i', id - 2);
-  $('heroCards').append(c);
-});
-// Korten på startsidan lutar lätt efter muspekaren
-if (matchMedia('(hover: hover)').matches && !calm.matches) {
-  $('home').addEventListener('pointermove', (e) => {
-    $('heroCards').style.setProperty('--rx', `${(0.5 - e.clientY / innerHeight) * 14}deg`);
-    $('heroCards').style.setProperty('--ry', `${(e.clientX / innerWidth - 0.5) * 18}deg`);
-  });
-}
+drawHome();
 
 // ---------- ljud ----------
 // Jämför förra läget med det nya och spelar det som hände däremellan
@@ -1176,11 +1410,22 @@ function drawSoundButton() {
 }
 $('sound').onclick = () => { Sound.toggle(); drawSoundButton(); Sound.play('chip'); };
 drawSoundButton();
+function drawMusicButtons() {
+  document.querySelectorAll('.music').forEach((b) => {
+    b.textContent = b.classList.contains('sound') ? '🎵' : `Music ${Music.on ? 'on' : 'off'}`;
+    b.classList.toggle('muted', !Music.on);
+    b.setAttribute('aria-label', Music.on ? 'Turn the music off' : 'Turn the music on');
+  });
+}
+document.querySelectorAll('.music').forEach((b) => { b.onclick = () => { Music.toggle(); drawMusicButtons(); }; });
+drawMusicButtons();
 
 let lastTick = null;
 setInterval(() => {
   const left = endsAt === null || !state ? null : Math.max(0, endsAt - performance.now());
   const second = left === null ? null : Math.ceil(left / 1000);
+  // Marker som redan ligger i cirkeln gäller om tiden går ut
+  if (left !== null && left < 900 && target && state.betLimits && !$('betGo').disabled) $('betGo').click();
   if (second !== lastTick) {
     lastTick = second;
     if (second > 0 && second <= 3 && (state.actions.length || state.betLimits)) Sound.play('tick');

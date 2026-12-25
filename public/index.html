@@ -17,75 +17,123 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&family=Sora:wght@600;700;800&display=swap">
   <link rel="stylesheet" href="style.css">
+  <script type="importmap">{ "imports": { "three": "/three/three.module.js" } }</script>
 </head>
 <body>
   <div class="room" aria-hidden="true"><i></i><i></i><i></i></div>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="chairShade" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".3"/><stop offset=".45" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".6"/></linearGradient></svg>
+  <canvas id="scene" aria-hidden="true"></canvas>
   <canvas id="fx" aria-hidden="true"></canvas>
   <div id="offline" class="offline" role="status" hidden>Connection lost. Trying again…</div>
   <div id="toast" class="toast" role="alert" hidden></div>
 
   <main id="home" class="page" hidden>
     <section class="hero">
-      <div id="heroCards" class="hero-cards" aria-hidden="true"></div>
       <h1><span class="gild">Blackjack</span> with friends</h1>
-      <p class="lead">Your own private table. Pick a game, share the link and play.</p>
+      <p class="lead">Your own private salon. Walk in, take a seat and play.</p>
     </section>
     <div class="panel">
-    <button id="resume" class="btn wide" type="button" hidden></button>
-    <form id="homeForm" novalidate>
-      <label for="name">You</label>
+      <button id="resume" class="btn wide" type="button" hidden></button>
       <div class="me-row">
         <button id="homeAvatar" class="avatar-btn" type="button" aria-label="Edit your avatar"></button>
         <div class="grow">
-          <input id="name" maxlength="12" placeholder="Your name" autocomplete="nickname" enterkeyhint="done">
-          <button id="homeEdit" class="link" type="button">Create your avatar</button>
+          <label for="name">Your name</label>
+          <input id="name" maxlength="12" autocomplete="nickname" enterkeyhint="done">
         </div>
       </div>
-      <button id="career" class="career" type="button"></button>
-      <button id="quick" class="btn gold wide quick" type="button">Play now<small>Solo against three bots</small></button>
-      <section id="newBox">
-        <h2>Play with friends</h2>
-        <div id="homeModes" class="modes"></div>
-      </section>
-      <section id="joinBox">
-        <h2>Join a room</h2>
-        <label for="code">Room code from your friend</label>
-        <div class="join-row">
-          <input id="code" class="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
-          <button id="joinBtn" class="btn primary" type="submit">Join</button>
+      <div id="homeTabs" class="home-tabs" role="tablist" aria-label="Menu">
+        <button type="button" role="tab" id="tab-cup" data-tab="cup" aria-controls="pane-cup">Tournament</button>
+        <button type="button" role="tab" id="tab-me" data-tab="me" aria-controls="pane-me">Avatar</button>
+        <button type="button" role="tab" id="tab-play" data-tab="play" aria-controls="pane-play">Play with friends</button>
+      </div>
+
+      <section id="pane-cup" class="pane" role="tabpanel" aria-labelledby="tab-cup">
+        <h2>The tournament</h2>
+        <p>Six seats. Five rounds per stage, then the lowest player is out and the stakes go up. The last two play a best of 3 final.</p>
+        <h3>Where do you want to start?</h3>
+        <div id="cupLevels" class="levels" role="group" aria-label="Stakes"></div>
+        <button id="cupSolo" class="btn gold wide big" type="button">Enter the tournament<small>You against five bots</small></button>
+        <div class="two">
+          <button id="cupFriends" class="btn" type="button">Host for friends</button>
+          <button id="quick" class="btn" type="button">Solo casino table</button>
         </div>
       </section>
-    </form>
-    <p class="fine"><button id="rulesBtn" class="link" type="button">How to play</button> Play chips only. No real money.</p>
+
+      <section id="pane-me" class="pane" role="tabpanel" aria-labelledby="tab-me" hidden>
+        <button id="career" class="career" type="button"></button>
+        <button id="homeEdit" class="btn gold wide" type="button">Design your avatar</button>
+        <h3>Card back</h3>
+        <div id="backs" class="backs" role="group" aria-label="Card back"></div>
+        <button id="passBtn2" class="tile" type="button"><b>The Salon Pass</b><small>Frames, chairs and card backs as you level up</small></button>
+        <button id="clubBtn" class="tile" type="button"><b>Membership</b><small id="clubNow"></small></button>
+      </section>
+
+      <section id="pane-play" class="pane" role="tabpanel" aria-labelledby="tab-play" hidden>
+        <div class="switch" role="group" aria-label="Create or join">
+          <button type="button" data-side="create">Create room</button>
+          <button type="button" data-side="join">Join room</button>
+        </div>
+        <div id="side-create">
+          <div id="homeModes" class="modes"></div>
+          <div id="openPick" class="open-pick" role="group" aria-label="Who can join?">
+            <button type="button" data-open="0"><b>Private</b><small>Only people with your link</small></button>
+            <button type="button" data-open="1"><b>Public</b><small>Anyone can take a seat</small></button>
+          </div>
+          <button id="createBtn" class="btn gold wide big" type="button">Create room</button>
+        </div>
+        <form id="side-join" novalidate hidden>
+          <label for="code">Room code from your friend</label>
+          <div class="join-row">
+            <input id="code" class="code-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button id="joinBtn" class="btn gold" type="submit">Join</button>
+          </div>
+          <h3>Public rooms</h3>
+          <ul id="roomList" class="room-list" aria-live="polite"></ul>
+        </form>
+      </section>
+      <p class="fine"><button id="rulesBtn" class="link" type="button">How to play</button><button class="link music" type="button"></button> Play chips only. No real money.</p>
     </div>
   </main>
+  <button id="skipFlight" class="btn skip" type="button" hidden>Skip</button>
 
   <main id="lobby" class="page" hidden>
-    <h1>Room <span id="lobbyCode" class="code"></span></h1>
-    <div class="lobby-grid"><section class="panel">
-    <label for="link">Send the link to your friends</label>
-    <div class="join-row">
-      <input id="link" readonly>
-      <button id="share" class="btn" type="button">Share link</button>
+    <div id="floor" class="floor">
+      <h1>Room <span id="lobbyCode" class="code"></span></h1>
+      <p id="seatHint" class="seat-hint" role="status"></p>
+      <div id="chairs" class="chairs" role="group" aria-label="Seats"></div>
     </div>
-    <h2 id="lobbyCount"></h2>
-    <ul id="lobbyList" class="people"></ul>
-    </section><section class="panel">
-    <h2>Game</h2>
-    <div id="lobbyModes" class="modes" role="group" aria-label="Game"></div>
-    <h2>Stakes</h2>
-    <div id="levels" class="levels" role="group" aria-label="Stakes"></div>
-    <div id="ladder" class="ladder" hidden></div>
-    <fieldset id="rounds" class="choices">
-      <legend>Number of rounds</legend>
-      <button type="button" class="btn" data-rounds="5">5</button>
-      <button type="button" class="btn" data-rounds="10">10</button>
-      <button type="button" class="btn" data-rounds="20">20</button>
-    </fieldset>
-    <button id="start" class="btn gold wide" type="button">Start the match</button>
-    <p id="lobbyInfo" class="fine" role="status"></p>
-    </section></div>
-    <button class="btn quiet leave" type="button">Leave the room</button>
+    <div class="panel lobby-panel">
+      <label for="link">Send the link to your friends</label>
+      <div class="join-row">
+        <input id="link" readonly>
+        <button id="share" class="btn" type="button">Share link</button>
+      </div>
+      <button id="start" class="btn gold wide big" type="button">Start the match</button>
+      <p id="lobbyInfo" class="fine" role="status"></p>
+      <div class="two">
+        <button id="botAdd" class="btn" type="button">Add a bot</button>
+        <button id="botDrop" class="btn" type="button">Remove a bot</button>
+      </div>
+      <button id="lobbyEdit" class="btn wide" type="button">Edit your avatar</button>
+      <h2>Who can join?</h2>
+      <div id="lobbyOpen" class="open-pick" role="group" aria-label="Who can join?">
+        <button type="button" data-open="0"><b>Private</b><small>Only people with your link</small></button>
+        <button type="button" data-open="1"><b>Public</b><small>Anyone can take a seat</small></button>
+      </div>
+      <h2>Stakes</h2>
+      <div id="levels" class="levels" role="group" aria-label="Stakes"></div>
+      <h2>Game</h2>
+      <div id="lobbyModes" class="modes" role="group" aria-label="Game"></div>
+      <div id="ladder" class="ladder" hidden></div>
+      <fieldset id="rounds" class="choices">
+        <legend>Number of rounds</legend>
+        <button type="button" class="btn" data-rounds="5">5</button>
+        <button type="button" class="btn" data-rounds="10">10</button>
+        <button type="button" class="btn" data-rounds="20">20</button>
+      </fieldset>
+      <p class="fine"><button class="link music" type="button"></button></p>
+      <button class="btn quiet leave" type="button">Leave the room</button>
+    </div>
   </main>
 
   <main id="game" hidden>
@@ -94,6 +142,7 @@
       <span class="room-code"><span>Room </span><b id="gameCode"></b></span>
       <button class="btn quiet sound chat-btn" type="button" aria-label="Open chat">💬<i hidden></i></button>
       <button id="tips" class="btn quiet sound" type="button" aria-pressed="false">💡</button>
+      <button class="btn quiet sound music" type="button"></button>
       <button id="sound" class="btn quiet sound" type="button"></button>
       <button class="btn quiet leave" type="button" aria-label="Leave"><span>Leave</span></button>
     </header>
@@ -133,12 +182,6 @@
       <div class="status-row"><p id="status" role="status"></p><span id="clock" class="clock" aria-hidden="true"></span></div>
       <div class="bar" aria-hidden="true"><i id="bar"></i></div>
       <div id="betBox" class="bet-box" hidden>
-        <div class="targets" role="group" aria-label="What do you want to bet on?">
-          <button type="button" class="target" data-target="main"><span>Bet</span><b></b></button>
-          <button type="button" class="target" data-target="pairs"><span>Perfect Pairs</span><b></b></button>
-          <button type="button" class="target" data-target="plus3"><span>21+3</span><b></b></button>
-          <button type="button" class="btn small help" id="oddsBtn" aria-label="Show what the side bets pay">?</button>
-        </div>
         <div class="bet-line">
           <button type="button" class="chip" data-x="1"></button>
           <button type="button" class="chip c20" data-x="2"></button>
@@ -146,6 +189,7 @@
           <button type="button" class="chip c100" data-x="10"></button>
           <button type="button" class="btn small" id="betClear">Clear</button>
           <button type="button" class="btn small" id="betMax">Max</button>
+          <button type="button" class="btn small help" id="oddsBtn" aria-label="Show what the side bets pay">?</button>
         </div>
         <button type="button" id="betGo" class="btn gold"></button>
       </div>
@@ -234,6 +278,21 @@
     <form method="dialog"><button class="btn primary wide">Close</button></form>
   </dialog>
 
+  <dialog id="passBox" class="dialog" aria-labelledby="passTitle">
+    <h2 tabindex="-1" autofocus id="passTitle">The Salon Pass</h2>
+    <p id="passNow"></p>
+    <ol id="tiers" class="tiers"></ol>
+    <ol id="passList" class="pass-list"></ol>
+    <form method="dialog"><button class="btn primary wide">Close</button></form>
+  </dialog>
+
+  <dialog id="clubBox" class="dialog" aria-labelledby="clubTitle">
+    <h2 tabindex="-1" autofocus id="clubTitle">Membership</h2>
+    <p>All memberships are free while the salon is new. There is nothing to pay and no card to enter.</p>
+    <div id="clubs" class="clubs"></div>
+    <form method="dialog"><button class="btn primary wide">Close</button></form>
+  </dialog>
+
   <dialog id="rules" class="dialog" aria-labelledby="rulesTitle">
     <h2 tabindex="-1" autofocus id="rulesTitle">How to play</h2>
     <p>Get closer to 21 than the dealer without going over.</p>
@@ -250,11 +309,14 @@
 
   <script src="/socket.io/socket.io.js"></script>
   <script src="avatar.js"></script>
+  <script src="portrait.js"></script>
   <script src="sound.js"></script>
+  <script src="music.js"></script>
   <script src="strategy.js"></script>
   <script src="career.js"></script>
   <script src="cards.js"></script>
   <script src="fx.js"></script>
   <script src="app.js"></script>
+  <script type="module" src="scene.js"></script>
 </body>
 </html>

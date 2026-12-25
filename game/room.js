@@ -57,7 +57,8 @@ class Room {
     this.lastOut = null;
     this.members = [];
     this.hostId = null;
-    this.nextSeat = 1;
+    this.joined = 0;
+    this.public = false;
     this.phase = 'lobby';
     this.totalRounds = 10;
     this.mode = 0;
@@ -114,7 +115,8 @@ class Room {
     const member = {
       id: crypto.randomUUID(),
       token: crypto.randomUUID(),
-      seat: this.nextSeat++,
+      seat: this.freeSeats()[0],
+      joined: this.joined++,
       name,
       avatar: Avatar.clean(avatar),
       bot,
@@ -125,9 +127,34 @@ class Room {
       ...this.blankMatch(false),
     };
     this.members.push(member);
+    this.sortSeats();
     if (!this.hostId && !bot) this.hostId = member.id;
     this.changed();
     return member;
+  }
+
+  // Stolarna är numrerade 1–6 från höger, samma ordning som korten delas i
+  freeSeats() { return Array.from({ length: MAX_PLAYERS }, (_, i) => i + 1).filter((n) => !this.members.some((m) => m.seat === n)); }
+  sortSeats() { this.members.sort((a, b) => a.seat - b.seat); }
+
+  sit(id, seat) {
+    const m = this.get(id);
+    if (this.phase !== 'lobby') fail('You can only change seats before the match.');
+    if (!Number.isInteger(seat) || seat < 1 || seat > MAX_PLAYERS) fail('Unknown seat.');
+    const other = this.members.find((x) => x.seat === seat);
+    if (other === m) return;
+    if (other && !other.bot) fail('That seat is taken.');
+    if (other) other.seat = m.seat; // en datorspelare byter gärna plats
+    m.seat = seat;
+    this.sortSeats();
+    this.changed();
+  }
+
+  setPublic(id, open) {
+    this.requireHost(id);
+    if (this.phase !== 'lobby') fail('The match has already started.');
+    this.public = open === true;
+    this.changed();
   }
 
   addBot(id) {
@@ -290,7 +317,7 @@ class Room {
 
   // De som får plats vid bordet i nästa match. Resten tittar på.
   lineup() {
-    return this.mode > TOURNAMENT ? this.members.filter((m) => m.connected).sort((a, b) => a.bot - b.bot).slice(0, this.mode) : this.members;
+    return this.mode > TOURNAMENT ? this.members.filter((m) => m.connected).sort((a, b) => a.bot - b.bot || a.joined - b.joined).slice(0, this.mode) : this.members;
   }
 
   start(id) {
@@ -855,6 +882,7 @@ class Room {
       rebuy: me && this.mayRebuy(me) ? { cost: this.stakes.buyIn, canPass: this.phase === 'rebuy' && !me.passed } : null,
       lineup: this.phase === 'lobby' ? this.lineup().map((m) => m.id) : [],
       hostId: this.hostId,
+      public: this.public,
       you: forId,
       seq: this.seq,
       remaining: this.deadline === null ? null : Math.max(0, this.deadline - Date.now()),
@@ -871,6 +899,7 @@ class Room {
       dealer: {
         name: bank ? bank.name : this.house?.name || 'Dealer',
         avatar: bank ? bank.avatar : this.house?.avatar || null,
+        house: bank || !this.house ? null : HOUSE_DEALERS.indexOf(this.house.name),
         isNew: this.newDealer,
         cards: this.dealer.cards.map((c, i) => (this.dealer.revealed || i !== 1 ? c : { id: c.id, hidden: true })),
         ...R.handValue(shown),
@@ -879,6 +908,7 @@ class Room {
       players: this.members.map((m) => ({
         id: m.id,
         name: m.name,
+        seat: m.seat,
         avatar: m.avatar,
         side: m.side,
         bot: m.bot,

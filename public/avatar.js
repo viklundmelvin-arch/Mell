@@ -5,6 +5,8 @@
   const HAIR = ['#1B1512', '#4A2E1C', '#8A5A2B', '#D9A441', '#F1DC9B', '#B5401F', '#9AA3AE', '#E85D9E', '#3B82F6', '#22A06B'];
   const CLOTH = ['#18181B', '#F4F6FB', '#B91C1C', '#1D4ED8', '#0F766E', '#6D28D9', '#D97706', '#DB2777', '#4D7C0F', '#475569'];
   const BG = ['#1D4ED8', '#B91C1C', '#0F766E', '#6D28D9', '#B45309', '#BE185D', '#334155', '#15803D', '#0E7490', '#A16207'];
+  // Stolar och ramar låses upp i passet. De tre första stolarna är fria.
+  const CHAIR = ['#8A4B22', '#1E3A72', '#0F5B43', '#7A1530', '#E4D9C3', '#15151A'];
   const PARTS = [
     { key: 'skin', label: 'Skin', count: SKIN.length, colors: SKIN },
     { key: 'hair', label: 'Hair', count: 10 },
@@ -18,6 +20,8 @@
     { key: 'clothColor', label: 'Clothes color', count: CLOTH.length, colors: CLOTH },
     { key: 'extra', label: 'Details', count: 6 },
     { key: 'bg', label: 'Your color', count: BG.length, colors: BG },
+    { key: 'chair', label: 'Chair', count: CHAIR.length, colors: CHAIR },
+    { key: 'frame', label: 'Frame', count: 7 },
   ];
 
   const clean = (raw) => Object.fromEntries(PARTS.map(({ key, count }) => {
@@ -29,8 +33,11 @@
     if (rnd() < 0.6) a.beard = 0;
     if (rnd() < 0.6) a.glasses = 0;
     if (rnd() < 0.6) a.hat = 0;
+    a.chair %= 3;
+    a.frame = 0;
     return a;
   };
+  const chair = (a) => CHAIR[clean(a).chair];
   const color = (a) => BG[clean(a).bg];
 
   function svg(raw) {
@@ -108,7 +115,7 @@
     return `<svg viewBox="0 0 100 100" aria-hidden="true"><style>.l{fill:none;stroke:#1B1512;stroke-width:2.4;stroke-linecap:round}.t{stroke-width:1.4}</style><rect width="100" height="100" fill="${BG[a.bg]}"/><circle cx="50" cy="38" r="46" fill="#fff" opacity=".1"/>${back}${body}<path d="M42 60H58V75Q50 82 42 75Z" fill="${skin}"/><path d="M42 66Q50 73 58 66V70Q50 77 42 70Z" fill="#0002"/><circle cx="26.500" cy="47" r="5" fill="${skin}"/><circle cx="73.500" cy="47" r="5" fill="${skin}"/><path d="M27 41Q27 19 50 19Q73 19 73 41Q73 70 50 70Q27 70 27 41Z" fill="${skin}"/>${clothes}${beard}${mouth}<path d="M50 48L48.500 53H51.500" class="l t" opacity=".5"/>${eye(41)}${eye(59)}<path d="M36 38Q41 35 45 37.500M55 37.500Q59 35 64 38" class="l"/>${covered ? '' : front}${extra}${glasses}${hat}</svg>`;
   }
 
-  const api = { PARTS, clean, random, color, svg };
+  const api = { PARTS, clean, random, color, chair, svg };
   if (typeof module !== 'undefined') module.exports = api;
   else root.Avatar = api;
 })(globalThis);

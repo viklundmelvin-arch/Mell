@@ -112,6 +112,7 @@ const Sound = (() => {
   return {
     get on() { return on; },
     get state() { return ctx ? ctx.state : 'none'; },
+    get graph() { return ctx && { ctx, out }; }, // musiken delar samma utgång
     get loaded() { return Object.keys(buffers).length; },
     toggle() {
       on = !on;
