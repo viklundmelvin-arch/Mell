@@ -99,6 +99,7 @@ const Sound = (() => {
     blackjack(t) { sample('hog', t, 0.8); sample('hog', t + 0.45, 0.7); [523, 659, 784, 1047, 1319].forEach((f, i) => bell(t + i * 0.11, f, 0.12, 1.5)); },
     side(t) { sample('hog', t, 0.6); [880, 1109, 1319].forEach((f, i) => bell(t + i * 0.09, f, 0.09)); },
     lose(t) { sample('krock', t, 0.45); bell(t + 0.05, 294, 0.09, 0.9); },
+    glass(t) { [2350, 3520, 4710].forEach((f, i) => bell(t + 0.5 + i * 0.03, f, 0.035, 0.7)); },
     chat(t) { bell(t, 1175, 0.05, 0.5); },
     stage(t) { sample('stapel', t, 0.5); [440, 554, 659].forEach((f, i) => bell(t + 0.2 + i * 0.16, f, 0.09, 1.3)); },
     push(t) { sample('stapel', t, 0.4); bell(t, 440, 0.07, 0.8); },

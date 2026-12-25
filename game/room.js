@@ -10,6 +10,7 @@ const TOURNAMENT = 1;
 const MODES = [0, TOURNAMENT, 2, 3, 4, 5, 6]; // 0 = öppet bord för 2–6, 1 = turnering, annars exakt antal (2 är 1v1)
 // Nivåer. Turneringen går upp en nivå varje gång någon åker ut.
 const Bots = require('./bots');
+const Bar = require('./bar');
 const STAKES = [
   { name: 'Casual', min: 10, max: 100, side: 100, buyIn: 1000 },
   { name: 'Regular', min: 100, max: 1000, side: 1000, buyIn: 10000 },
@@ -34,6 +35,7 @@ const DEFAULT_TIMINGS = {
   rebuy: 20000, // så länge väntar bordet på att någon köper in sig igen
   prompt: 8000, // spelare som är dealer trycker själv, annars går det vidare
   awayTurn: 1200, // paus innan en frånvarande spelare stannar, så att andra hinner se
+  drink: 2500, // så lång tid tar det att få nästa glas
   bot: 1500, // ungefär så länge funderar en datorspelare
   awayGrace: 4000, // en sidomladdning ska inte räknas som frånkoppling
   hostGrace: 30000, // värden hinner dela länken i en annan app
@@ -191,7 +193,8 @@ class Room {
     return {
       playing, balance: this.stakes.buyIn, invested: this.stakes.buyIn, rebuys: 0, rebought: false, passed: false, eliminated: 0, wins: 0, out: false, outRound: 0, bet: 0, hands: [], hasSplit: false,
       side: { pairs: 0, plus3: 0 }, sideResults: null, roundStart: this.stakes.buyIn, roundNet: 0, history: [],
-      stats: { won: 0, lost: 0, push: 0, blackjacks: 0, best: 0, side: 0, rebuys: 0 },
+      tipsy: 0, glass: null, drinks: 0, nextDrink: 0,
+      stats: { won: 0, lost: 0, push: 0, blackjacks: 0, best: 0, side: 0, rebuys: 0, drinks: 0 },
     };
   }
 
@@ -390,6 +393,10 @@ class Room {
     this.prompt = null;
     this.pickDealer(active);
     for (const m of active) Object.assign(m, { roundStart: m.balance, roundNet: 0 });
+    for (const m of this.members) {
+      m.tipsy = Math.max(0, m.tipsy - 0.5); // det går över av sig självt
+      if (!m.tipsy && this.round % 2) m.glass = null;
+    }
     this.phase = 'betting';
     if (this.final) {
       // I finalen gäller bara vem som vinner handen, så insatsen är lika varje gång
@@ -415,6 +422,36 @@ class Room {
   }
 
   pauseKey() { return `${this.phase}${this.stage}-${this.seq}`; }
+
+  // ---------- baren ----------
+
+  // I finalen bjuder huset, så att marken bara handlar om korten
+  drinkCost(item) { return this.final ? 0 : item.price * this.stakes.min; }
+
+  mayDrink(m) {
+    if (!m?.playing || m.out || m.left || ['lobby', 'finished', 'rebuy', 'stage'].includes(this.phase)) return false;
+    // Dealerns marker täcker de andras insatser tills rundan är avgjord
+    return m.id !== this.bankId || this.final || this.phase === 'results';
+  }
+
+  drink(id, itemId) {
+    const m = this.get(id);
+    const item = Bar.MENU.find((x) => x.id === itemId);
+    if (!item) fail('That is not on the menu.');
+    if (!this.mayDrink(m)) fail(m?.id === this.bankId ? 'The dealer drinks after the hand.' : 'The bar is closed right now.');
+    if (Date.now() < m.nextDrink) fail('One at a time. Your drink is on its way.');
+    if (item.kick > 0 && m.tipsy + item.kick > Bar.LIMIT) fail("You've had enough for now. How about some water?");
+    const cost = this.drinkCost(item);
+    if (cost && m.balance - cost < this.stakes.min) fail('You need those chips for your next bet.');
+    m.balance -= cost;
+    m.roundStart -= cost; // baren räknas inte som en förlorad hand
+    m.tipsy = Math.max(0, m.tipsy + item.kick);
+    m.glass = item.id;
+    m.drinks++;
+    m.stats.drinks++;
+    m.nextDrink = Date.now() + this.t.drink;
+    this.changed();
+  }
 
   // ---------- nytt inköp ----------
 
@@ -735,11 +772,12 @@ class Room {
     // Finns ingen hand att slå behöver dealern inte dra fler kort
     const contested = this.order.some((id) => this.get(id).hands.some(
       (h) => !R.isBust(h.cards) && !R.isBlackjack(h.cards, h.fromSplit)));
+    const wait = this.t.dealer * (this.final ? 1.5 : 1); // finalen ska kännas i magen
     const step = () => {
       if (!contested || !R.dealerShouldDraw(this.dealer.cards)) {
-        this.after(this.t.dealer, () => this.settle());
+        this.after(wait, () => this.settle());
       } else {
-        this.ask('draw', this.t.dealer, () => {
+        this.ask('draw', wait, () => {
           this.dealer.cards.push(this.shoe.draw());
           this.pause(step);
         });
@@ -896,6 +934,7 @@ class Room {
         ? { mine: me.readyFor === this.pauseKey(), left: this.waiters().filter((m) => m.readyFor !== this.pauseKey()).length } : null,
       actions: myTurn && !this.busy ? R.legalActions(me.hands[this.turn.handIndex], me.balance, me.hasSplit) : [],
       betLimits: canBet ? { min: this.stakes.min, max: this.betMax(me), side: this.stakes.side, balance: me.balance } : null,
+      bar: this.mayDrink(me) ? { limit: Bar.LIMIT, menu: Bar.MENU.map((x) => ({ ...x, cost: this.drinkCost(x) })) } : null,
       dealer: {
         name: bank ? bank.name : this.house?.name || 'Dealer',
         avatar: bank ? bank.avatar : this.house?.avatar || null,
@@ -921,6 +960,9 @@ class Room {
         eliminated: m.eliminated,
         wins: m.wins,
         balance: m.balance,
+        tipsy: m.tipsy,
+        glass: m.glass,
+        drinks: m.drinks,
         bet: m.hands.length ? m.hands.reduce((s, h) => s + h.bet, 0) : m.bet,
         hands: m.hands.map((h) => ({
           cards: h.cards,

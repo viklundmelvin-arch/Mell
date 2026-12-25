@@ -331,24 +331,36 @@ function loadRooms() {
 // ---------- salongen i 3D ----------
 const wideHome = matchMedia('(min-width: 960px)');
 let lastShown = null;
+// Egna val som sparas i webbläsaren
+const prefs = { view3d: true, dizzy: true };
+try { Object.assign(prefs, JSON.parse(localStorage.getItem('blackjack-val') || '{}')); } catch { /* privat läge */ }
+const in3d = () => prefs.view3d && !!window.Play && !$('game').hidden;
+const sync3d = () => { if (in3d()) window.Play.update(state, state.betLimits ? wanted : null); };
 function frameScene() {
   if (!window.Lounge) return;
   if (!$('lobby').hidden) {
     const f = $('floor').getBoundingClientRect();
     window.Lounge.frame({ left: f.left, top: 84, width: f.width, height: f.height - 100 });
     placeChairs();
-  } else if (!$('home').hidden) {
+  } else if (in3d()) window.Play.open();
+  else if (!$('home').hidden) {
     const panel = document.querySelector('#home .panel').getBoundingClientRect();
     window.Lounge.frame(wideHome.matches ? { left: 0, top: 0, width: panel.left, height: innerHeight } : { left: 0, top: 0, width: innerWidth, height: innerHeight * 0.42 });
   }
 }
 function showScene(id) {
+  const table = id === 'game' && in3d();
   const on = id === 'home' || id === 'lobby';
-  $('scene').hidden = !on;
+  $('scene').hidden = !on && !table;
+  if (document.body.classList.contains('play-3d') && !table) window.Play.close();
+  document.body.classList.toggle('play-3d', table);
+  if (id !== 'lobby') { document.body.classList.remove('flying'); $('skipFlight').hidden = true; } // spelet kan starta mitt i flygturen
+  if (id !== 'game') { Voice.stop(); Arena.set(false); }
   document.body.classList.toggle('in-salon', on);
-  Music.level(on ? 1 : 0.5);
+  Music.level(on ? 1 : state?.tournament?.final ? 0 : 0.5);
   if (id !== lastShown && window.Lounge) {
-    if (!on) window.Lounge.stop();
+    if (table) { window.Play.open(); window.Lounge.start(); }
+    else if (!on) window.Lounge.stop();
     else {
       if (id === 'home') window.Lounge.home();
       frameScene();
@@ -381,6 +393,16 @@ window.addEventListener('lounge', () => {
   if (state?.phase === 'lobby') drawChairs();
 });
 addEventListener('resize', frameScene);
+window.addEventListener('play3d', () => { window.Play.back(backArt(Career.stats.back)); redraw(); });
+// Ritar om bordet från början, till exempel när man byter mellan 3D och vanlig vy
+function redraw() {
+  if ($('game').hidden || !state) return;
+  lastShown = null;
+  showScene('game');
+  lastShown = 'game';
+  sync3d();
+}
+new ResizeObserver(() => { if (in3d()) frameScene(); }).observe(document.querySelector('.felt'));
 
 // Stolarna runt bordet. Tryck på en ledig stol för att sätta dig där.
 for (let i = 1; i <= 6; i++) {
@@ -497,15 +519,15 @@ function drawBet() {
   }
 }
 const SPOTS = { main: { cls: 'spot', name: 'Main bet' }, pairs: { cls: 'pp', name: 'Perfect Pairs' }, plus3: { cls: 'p3', name: '21+3' } };
-function setBet(v) { if (v > wanted[target]) Sound.play('chip'); wanted[target] = v; drawBet(); }
+function setBet(v) { if (v > wanted[target]) Sound.play('chip'); wanted[target] = v; drawBet(); sync3d(); }
 document.querySelectorAll('[data-x]').forEach((b) => {
   b.onclick = () => {
     setBet(wanted[target] + chipWorth(b));
     const spot = document.querySelector(`.seat.me .${SPOTS[target].cls}`);
-    Fx.fly(b.getBoundingClientRect(), spot?.getBoundingClientRect(), { n: 1, cls: b.className.replace('chip', ''), size: 40 });
+    if (!in3d()) Fx.fly(b.getBoundingClientRect(), spot?.getBoundingClientRect(), { n: 1, cls: b.className.replace('chip', ''), size: 40 });
   };
 });
-$('betClear').onclick = () => { Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 }); drawBet(); };
+$('betClear').onclick = () => { Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 }); drawBet(); sync3d(); };
 $('betMax').onclick = () => setBet(roomFor(target));
 $('oddsBtn').onclick = () => $('odds').showModal();
 
@@ -665,6 +687,8 @@ socket.on('state', (s) => {
   if (state && (state.code !== s.code || state.stakes.min !== s.stakes.min)) Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 });
   playSounds(state, s);
   const prev = state && state.code === s.code ? state : null;
+  callOut(prev, s);
+  arena(prev, s);
   const level = Math.max(0, LEVELS.indexOf(s.stakes.name));
   if (document.documentElement.dataset.level !== String(level)) window.Lounge?.level(level);
   document.documentElement.dataset.level = level;
@@ -676,7 +700,7 @@ socket.on('state', (s) => {
   endsAt = s.remaining === null ? null : performance.now() + s.remaining;
   if (s.phase === 'lobby') { drawLobby(); show('lobby'); }
   else if (s.phase === 'finished') { drawFinished(); show('finished'); }
-  else { drawGame(); show('game'); followTurn(); }
+  else { drawGame(); show('game'); if (!in3d()) followTurn(); sync3d(); }
   moved.forEach(([n, old]) => slideFrom(n, old));
   if (animate) effects(prev, s);
   track(prev, s);
@@ -691,6 +715,7 @@ const COLORS = ['c100', 'c50', '', 'c20'];
 function effects(prev, next) {
   if (!prev || next.phase === 'lobby') return;
   if (next.phase === 'finished') { if (prev.phase !== 'finished') Fx.rain(); return; }
+  const fly = in3d() ? () => {} : Fx.fly; // i 3D flyttas markerna på riktigt
   const tray = rectOf(document.querySelector('.tray')) || rectOf($('dealerAvatar'));
   for (const p of next.players) {
     const seat = seatOf(p.id);
@@ -699,13 +724,13 @@ function effects(prev, next) {
     const home = rectOf(seat.querySelector('.plate .avatar'));
     // Insats läggs, dubblas eller delas
     if (p.bet > was.bet && ['betting', 'playing'].includes(next.phase) && !(p.id === next.you && next.phase === 'betting')) {
-      Fx.fly(home, rectOf(seat.querySelector('.spot')) || rectOf(seat.querySelector('.hands')), { n: 3, cls: COLORS });
+      fly(home, rectOf(seat.querySelector('.spot')) || rectOf(seat.querySelector('.hands')), { n: 3, cls: COLORS });
     }
     if (next.phase === 'side' && prev.phase !== 'side') {
       for (const x of p.sideResults || []) {
         const spot = rectOf(seat.querySelector(x.type === 'pairs' ? '.pp' : '.p3'));
-        if (x.net > 0) { Fx.fly(tray, spot, { n: 6, cls: COLORS }); Fx.fly(spot, home, { n: 6, delay: 1100, cls: COLORS }); if (spot) { const m = Fx.mid(spot); Fx.burst(m.x, m.y, { sparks: 26, coins: 8, delay: 0.7, power: 380 }); } }
-        else Fx.fly(spot, tray, { n: 2, cls: COLORS });
+        if (x.net > 0) { fly(tray, spot, { n: 6, cls: COLORS }); fly(spot, home, { n: 6, delay: 1100, cls: COLORS }); if (spot) { const m = Fx.mid(spot); Fx.burst(m.x, m.y, { sparks: 26, coins: 8, delay: 0.7, power: 380 }); } }
+        else fly(spot, tray, { n: 2, cls: COLORS });
       }
     }
     if (next.phase === 'results' && prev.phase !== 'results') {
@@ -715,11 +740,11 @@ function effects(prev, next) {
         const net = h.result?.net || 0;
         const take = (ms) => stack && setTimeout(() => stack.classList.add('gone'), ms);
         if (net > 0) {
-          Fx.fly(tray, spot, { n: 5, delay: 500, cls: COLORS });
-          Fx.fly(spot, home, { n: 7, delay: 1700, cls: COLORS });
+          fly(tray, spot, { n: 5, delay: 500, cls: COLORS });
+          fly(spot, home, { n: 7, delay: 1700, cls: COLORS });
           take(1800);
-        } else if (net < 0) { Fx.fly(spot, tray, { n: 4, delay: 500, cls: COLORS }); take(550); }
-        else { Fx.fly(spot, home, { n: 3, delay: 1100, cls: COLORS }); take(1150); }
+        } else if (net < 0) { fly(spot, tray, { n: 4, delay: 500, cls: COLORS }); take(550); }
+        else { fly(spot, home, { n: 3, delay: 1100, cls: COLORS }); take(1150); }
       });
     }
     // En blackjack syns direkt när den delats ut
@@ -742,7 +767,7 @@ function effects(prev, next) {
     const at = rectOf($('stage'));
     if (at) { const m = Fx.mid(at); Fx.burst(m.x, m.y, { sparks: 80, power: 700, delay: 0.5 }); }
   }
-  if (next.phase === 'betting' && next.reshuffled && prev.phase !== 'betting') riffle();
+  if (next.phase === 'betting' && next.reshuffled && prev.phase !== 'betting' && !in3d()) riffle();
 }
 // Ny kortlek: korten bläddras ner i kortskon
 function riffle() {
@@ -817,29 +842,197 @@ function statusText(me) {
   }
 }
 
-// Vad dealern säger. Samma replik hela fasen, så att den inte byts vid varje kort.
-const LINES = {
-  betting: ['Place your bets.', 'Your bets, please.', 'Who feels lucky?', 'New cards, new chances.'],
-  dealing: ['No more bets.', 'Good luck!', 'Here we go.'],
-  side: ["Let's check the side bets."],
-  playing: ['Hit or stand?', 'Take your time.', 'What will it be?'],
-  dealer: ["My turn now.", "Let's see what I have."],
-  rebuy: ['Anyone buying in again?'],
-};
-function speech() {
-  const t = state.tournament;
-  if (state.phase === 'betting' && t?.final) return t.replay ? 'That was a push. We play it again.' : 'No side bets, just the hand.';
-  if (state.phase === 'betting' && t?.tie) return 'Tied for last place. One more round.';
-  if (state.phase === 'betting' && state.dealer.isNew) return state.bankId ? 'New dealer this round.' : `Hi, I'm ${state.dealer.name}. I'm taking over the table.`;
-  if (state.phase === 'betting' && state.reshuffled) return 'The cards are freshly shuffled.';
-  if (state.phase === 'betting' && t && state.round === state.totalRounds) return 'Last round of the stage.';
-  if (state.phase === 'results') {
-    if (state.dealer.blackjack) return 'Blackjack!';
-    return state.dealer.value > 21 ? `${state.dealer.value}, I went over.` : `Dealer has ${state.dealer.value}.`;
-  }
-  const lines = LINES[state.phase] || [''];
-  return lines[(state.round * 7 + (state.phase === 'playing' ? state.seq : 0)) % lines.length];
+// Vad dealern säger. Bestäms av vad som just hände, visas som text och läses upp.
+const NEW_BETS = ['Place your bets, please.', 'Bets, please.', 'New round. Place your bets.', 'Ladies and gentlemen, place your bets.'];
+const NO_MORE = ['No more bets.', 'No more bets. Good luck.', 'Bets are closed. Good luck, everyone.'];
+const PAIRS = { A: 'aces', J: 'jacks', Q: 'queens', K: 'kings', 6: 'sixes' };
+let line = '';
+let lineTimer = null;
+let lastCall = 0;
+const box = (p) => `box number ${p.seat}`;
+const upper = (s) => s[0].toUpperCase() + s.slice(1);
+function handLine(s, p, k) {
+  const h = p.hands[k];
+  const which = p.hands.length > 1 ? `, ${k ? 'second' : 'first'} hand` : '';
+  const pair = h.cards.length === 2 && p.hands.length === 1 && h.cards[0].rank === h.cards[1].rank ? h.cards[0].rank : null;
+  const value = h.soft && h.value < 21 ? `${h.value - 10} or ${h.value}` : h.value;
+  const can = p.id === s.you ? s.actions : [];
+  const ask = can.includes('split') ? 'Hit, stand or split?' : can.includes('double') && h.value > 8 && h.value < 12 ? 'Would you like to double?' : 'Hit or stand?';
+  return `${upper(box(p))}${which}: ${pair ? `a pair of ${PAIRS[pair] || `${pair}s`}` : value}. ${ask}`;
 }
+// Vad dealern säger när läget går från prev till s, eller null om inget nytt behöver sägas
+function lineFor(prev, s) {
+  const t = s.tournament;
+  const changed = prev?.phase !== s.phase;
+  const names = s.players.filter((p) => p.playing && !p.eliminated);
+  if (s.phase === 'stage') return !changed ? null : t.final ? `Ladies and gentlemen, this is the final! ${names.map((p) => p.name).join(' versus ')}. Best of three.` : `Welcome to stage ${t.stage}.`;
+  if (s.phase === 'betting') {
+    if (!changed) {
+      const thirsty = s.players.find((p) => p.drinks > (prev.players.find((x) => x.id === p.id)?.drinks ?? p.drinks));
+      return thirsty ? (thirsty.glass === 'water' ? `Water for ${box(thirsty)}. Wise choice.` : `Cheers, ${box(thirsty)}!`) : null;
+    }
+    if (t?.final) return t.replay ? 'That was a push. We play it again.' : names.some((p) => p.wins) ? (names.every((p) => p.wins) ? 'One hand each. The next one decides it all!' : `Match point for ${names.find((p) => p.wins).name}!`) : 'The final begins. No side bets, just the hand.';
+    if (t?.tie) return 'Tied for last place. One more round.';
+    if (s.dealer.isNew) return s.bankId ? 'New dealer this round. Place your bets.' : `Hello, I'm ${s.dealer.name}. Place your bets, please.`;
+    if (s.reshuffled) return 'New shoe. Place your bets, please.';
+    if (t && s.round === s.totalRounds) return 'Last round of the stage. Place your bets.';
+    return NEW_BETS[s.round % NEW_BETS.length];
+  }
+  if (s.phase === 'dealing') return changed ? (t?.final ? 'No turning back. Good luck.' : NO_MORE[s.round % NO_MORE.length]) : null;
+  if (s.phase === 'side') {
+    if (!changed) return null;
+    const hits = s.players.flatMap((p) => (p.sideResults || []).filter((x) => x.net > 0).map((x) => `${x.name} on ${box(p)}! Pays ${x.odds} to 1.`));
+    return hits.length ? hits.slice(0, 2).join(' ') : 'No winners on the side bets.';
+  }
+  if (s.phase === 'rebuy') return changed ? 'Anyone buying in again?' : null;
+  // Vad som hände med korten sedan sist
+  const news = [];
+  for (const p of s.players) {
+    const was = prev?.players.find((x) => x.id === p.id);
+    p.hands.forEach((h, k) => {
+      const old = was?.hands[k];
+      if (h.value > 21 && !(old?.value > 21)) news.push(`${h.value}. Too many.`);
+      else if (h.blackjack && !old?.blackjack) news.push(`Blackjack on ${box(p)}!`);
+      else if (h.value === 21 && old && old.value !== 21 && old.cards.length === h.cards.length - 1 && old.cards.length > 1) news.push('Twenty-one!');
+    });
+  }
+  if (s.phase === 'playing') {
+    const p = s.players.find((x) => x.id === s.turn.playerId);
+    const was = prev?.phase === 'playing' ? prev.turn : null;
+    const h = p.hands[s.turn.handIndex];
+    if (was?.playerId !== p.id || was.handIndex !== s.turn.handIndex) news.push(h.cards.length > 1 ? handLine(s, p, s.turn.handIndex) : '');
+    else {
+      const old = prev.players.find((x) => x.id === p.id)?.hands[s.turn.handIndex];
+      if (old && h.cards.length > old.cards.length && h.value < 21) news.push(old.cards.length === 1 ? handLine(s, p, s.turn.handIndex) : `${h.value}. Another card?`);
+    }
+  }
+  if (s.phase === 'dealer' && (changed || s.dealer.value !== prev.dealer.value) && !s.dealer.cards.some((c) => c.hidden)) {
+    const v = s.dealer.value;
+    if (v < 17) news.push(prev && prev.dealer.cards.length === s.dealer.cards.length ? `Dealer has ${v}. Dealer must draw.` : `${v}. Drawing.`);
+    else if (v <= 21 && !s.dealer.blackjack) news.push(`Dealer has ${v}.`);
+  }
+  if (s.phase === 'results' && changed) {
+    const v = s.dealer.value;
+    news.push(s.dealer.blackjack ? 'Blackjack for the dealer.' : v > 21 ? `${v}. The dealer is bust!` : prev?.phase === 'dealer' && prev.dealer.value === v ? `Dealer stands on ${v}.` : `Dealer has ${v}.`);
+    if (t?.final) { const w = names.find((p) => p.roundNet > 0); if (w) news.push(w.wins > 1 ? `${w.name} wins the final!` : `The hand goes to ${w.name}.`); }
+  }
+  return news.filter(Boolean).slice(-2).join(' ') || null;
+}
+const dealerVoice = (s) => ({ woman: Portrait.woman(s.dealer.house), seat: s.dealer.house, final: !!s.tournament?.final });
+function speak(text, wait = 0) {
+  clearTimeout(lineTimer);
+  const go = () => {
+    if (!state || $('game').hidden) return;
+    line = text;
+    $('speech').textContent = text;
+    Voice.say(text, dealerVoice(state), { now: state.turn?.playerId === state.you || state.phase === 'results' });
+  };
+  if (wait) lineTimer = setTimeout(go, wait); else go();
+}
+function callOut(prev, s) {
+  if (['lobby', 'finished'].includes(s.phase)) { clearTimeout(lineTimer); line = ''; return; }
+  const text = lineFor(prev, s);
+  if (!text) return;
+  if (s.phase !== 'betting') lastCall = 0;
+  // Säg inte vad kortet är förrän det har vänts
+  speak(text, prev && ['playing', 'dealer', 'results'].includes(s.phase) ? 850 : 60);
+}
+
+// Finalen: publiken lever med i varje kort
+function arena(prev, s) {
+  const final = !!s.tournament?.final && !['finished', 'lobby'].includes(s.phase);
+  $('game').classList.toggle('final', final);
+  if (!final) { Arena.set(s.phase === 'finished' && Arena.on, 0.9, 0); if (s.phase === 'finished' && prev && prev.phase !== 'finished' && Arena.on) { Arena.cheer(1.3); setTimeout(() => Arena.set(false), 9000); } return; }
+  const point = s.players.some((p) => p.wins === 1);
+  const [heat, bpm] = { stage: [0.75, 0], betting: [0.3, 84], dealing: [0.4, 104], playing: [0.5, 112], dealer: [0.8, 138], results: [0.85, 0] }[s.phase] || [0.3, 84];
+  Arena.set(true, Math.min(1, heat + (point ? 0.15 : 0)), bpm + (bpm && point ? 14 : 0));
+  $('game').style.setProperty('--beat', `${(60 / (bpm || 60)).toFixed(2)}s`);
+  if (!prev) return;
+  if (s.phase === 'stage' && prev.phase !== 'stage') Arena.cheer(1.2, 0.4);
+  const bust = (x) => x.players.some((p) => p.hands.some((h) => h.value > 21));
+  if (s.phase === 'playing' && prev.phase === 'playing' && cardsIn(s).length > cardsIn(prev).length && !bust(s)) Arena.gasp(0.7);
+  if (bust(s) && !bust(prev)) Arena.groan(0.8);
+  if (s.phase === 'dealer' && (prev.phase !== 'dealer' || cardsIn(s).length > cardsIn(prev).length)) Arena.gasp(0.7);
+  if (s.phase === 'results' && prev.phase !== 'results') { if (s.players.some((p) => p.roundNet > 0)) Arena.cheer(1, 0.9); else Arena.gasp(0.9); }
+}
+function drawScore() {
+  const t = state.tournament;
+  $('score').hidden = !t?.final || state.phase === 'stage';
+  if ($('score').hidden) return;
+  const two = state.players.filter((p) => p.playing && !p.eliminated).slice(0, 2);
+  if (two.length < 2) return;
+  const side = (p) => { const n = el('span', 'who'); n.append(avatarEl(p.avatar), el('b', '', p.name)); return n; };
+  const deciding = two.every((p) => p.wins === 1);
+  const note = two.some((p) => p.wins > 1) ? 'Champion' : deciding ? 'Winner takes it all' : two.some((p) => p.wins === 1) ? 'Match point' : 'The final';
+  $('score').replaceChildren(side(two[0]), el('strong', '', `${two[0].wins}–${two[1].wins}`), side(two[1]), el('small', '', note));
+}
+
+// ---------- baren ----------
+const DRINK_ICON = { water: '💧', espresso: '☕', beer: '🍺', whiskey: '🥃', martini: '🍸', champagne: '🥂' };
+const FEELING = ['Sober', 'Warm and cosy', 'A little tipsy', 'Tipsy', 'The room is moving', 'Dizzy', 'Seeing double'];
+function drawBar() {
+  const me = state?.players.find((p) => p.id === state.you);
+  if (!me) return;
+  const pour = state.bar;
+  $('barBtn').classList.toggle('muted', !pour);
+  $('game').style.setProperty('--tipsy', prefs.dizzy && !calm.matches ? me.tipsy / 6 : 0);
+  $('game').classList.toggle('tipsy', prefs.dizzy && me.tipsy >= 1);
+  if (!$('barBox').open) return;
+  $('barNote').textContent = !pour ? (state.bankId === state.you ? 'The dealer drinks after the hand.' : 'The bar is closed right now.')
+    : state.tournament?.final ? 'It is the final. Everything is on the house.' : `Paid with your chips. You have ${num(me.balance)}.`;
+  $('buzzText').textContent = FEELING[Math.min(6, Math.ceil(me.tipsy))];
+  $('buzzBar').style.transform = `scaleX(${Math.min(1, me.tipsy / 6)})`;
+  if (!pour) { $('drinks').querySelectorAll('button').forEach((b) => { b.disabled = true; }); return; }
+  $('drinks').replaceChildren(...pour.menu.map((d) => {
+    const li = el('li');
+    const text = el('div', 'grow');
+    text.append(el('b', '', d.name), el('small', '', d.kick < 0 ? (d.kick < -1 ? 'Clears your head fast' : 'Clears your head') : d.kick > 1 ? 'Strong' : 'Light'));
+    const b = el('button', `btn${d.cost ? '' : ' primary'}`, d.cost ? num(d.cost) : 'Free');
+    b.type = 'button';
+    b.setAttribute('aria-label', `Order ${d.name}, ${d.cost ? `${num(d.cost)} chips` : 'free'}`);
+    const full = d.kick > 0 && me.tipsy + d.kick > pour.limit;
+    const poor = d.cost > 0 && me.balance - d.cost < state.stakes.min;
+    b.disabled = full || poor;
+    if (full || poor) text.lastChild.textContent = full ? "You've had enough for now" : 'Not enough chips';
+    b.onclick = async () => {
+      $('barBox').close();
+      const res = await call('drink', { item: d.id });
+      if (res.ok) Sound.play('glass');
+    };
+    li.append(el('span', 'icon', DRINK_ICON[d.id]), text, b);
+    return li;
+  }));
+}
+$('barBtn').onclick = () => { $('barBox').showModal(); drawBar(); };
+
+// ---------- inställningar ----------
+const SETTINGS = {
+  view3d: [() => prefs.view3d, () => { prefs.view3d = !prefs.view3d; redraw(); }],
+  dizzy: [() => prefs.dizzy, () => { prefs.dizzy = !prefs.dizzy; if (state) drawBar(); sync3d(); }],
+  voice: [() => Voice.on, () => { Voice.toggle(); if (Voice.on) Voice.say('Good evening.', state ? dealerVoice(state) : {}); }],
+  music: [() => Music.on, () => { Music.toggle(); drawMusicButtons(); }],
+  sound: [() => Sound.on, () => { Sound.toggle(); if (!Sound.on) Voice.stop(); drawSoundButton(); Sound.play('chip'); }],
+  tips: [() => tipsOn, () => toggleTips()],
+};
+function drawSettings() {
+  document.querySelectorAll('[data-set]').forEach((b) => {
+    b.setAttribute('aria-checked', SETTINGS[b.dataset.set][0]());
+    if (b.dataset.set === 'view3d') b.disabled = !window.Play;
+    if (b.dataset.set === 'voice') {
+      b.disabled = !Voice.able;
+      b.querySelector('small').textContent = Voice.able ? 'The dealer calls the game out loud' : 'This browser has no English voice. Try Chrome or Edge.';
+      if (!Voice.able) b.setAttribute('aria-checked', false);
+    }
+  });
+}
+document.querySelectorAll('[data-set]').forEach((b) => {
+  b.onclick = () => {
+    SETTINGS[b.dataset.set][1]();
+    try { localStorage.setItem('blackjack-val', JSON.stringify(prefs)); } catch { /* privat läge */ }
+    drawSettings();
+  };
+});
+$('settingsBtn').onclick = () => { drawSettings(); $('settings').showModal(); };
 
 // Mellan turneringens steg: vem som åkte ut och vad som gäller nu
 function drawStage() {
@@ -885,8 +1078,6 @@ function drawBanner(me) {
 let tipsOn = false;
 try { tipsOn = localStorage.getItem('blackjack-tips') === '1'; } catch { /* privat läge */ }
 function drawTip(me) {
-  $('tips').setAttribute('aria-pressed', tipsOn);
-  $('tips').setAttribute('aria-label', tipsOn ? 'Turn tips off' : 'Turn tips on');
   let best = null;
   if (tipsOn && state.actions.length) {
     const h = me.hands[state.turn.handIndex];
@@ -897,12 +1088,11 @@ function drawTip(me) {
     b.setAttribute('aria-label', b.firstChild.textContent + (b.dataset.action === best ? ', recommended' : ''));
   });
 }
-$('tips').onclick = () => {
+function toggleTips() {
   tipsOn = !tipsOn;
   try { localStorage.setItem('blackjack-tips', tipsOn ? '1' : '0'); } catch { /* privat läge */ }
-  toast(tipsOn ? 'Tips on. The best move is marked on your turn.' : 'Tips off.');
   if (state) drawTip(state.players.find((p) => p.id === state.you));
-};
+}
 
 // ---------- karriär ----------
 function drawCareer() {
@@ -944,6 +1134,7 @@ const backArt = (i) => {
 };
 function drawBacks() {
   document.documentElement.style.setProperty('--card-back', backArt(Career.stats.back));
+  window.Play?.back(backArt(Career.stats.back));
   $('backs').replaceChildren(...BACKS.map(([name], i) => {
     const b = el('button', 'back-btn');
     b.type = 'button';
@@ -1040,7 +1231,7 @@ const shownChips = new Map();
 function drawGame() {
   const me = state.players.find((p) => p.id === state.you);
   const t = state.tournament;
-  $('roundInfo').textContent = t?.final ? `Final · ${finalScore()}` : t ? `Stage ${t.stage} · Round ${Math.max(1, state.round)} of ${state.totalRounds}`
+  $('roundInfo').textContent = t?.final ? 'The final' : t ? `Stage ${t.stage} · Round ${Math.max(1, state.round)} of ${state.totalRounds}`
     : `${isBankMode() ? `${MODE[state.mode]} · ` : ''}Round ${state.round} of ${state.totalRounds}`;
   $('gameCode').textContent = state.code;
   const tops = new Map([...$('board').children].map((n) => [n.dataset.id, n.getBoundingClientRect()]));
@@ -1088,7 +1279,9 @@ function drawGame() {
   $('dealerName').textContent = bank ? `${bank.name}${bank.id === state.you ? ' (you)' : ''}` : state.dealer.name;
   $('dealer').classList.toggle('mine', bank?.id === state.you);
   $('dealerMoney').textContent = bank ? `Dealer · Balance ${num(bank.balance)}${bank.connected ? '' : ' · Away'}` : `Bets ${tiny(state.stakes.min)}–${tiny(state.stakes.max)}`;
-  $('speech').textContent = speech();
+  $('speech').textContent = line;
+  drawScore();
+  drawBar();
   $('dealerValue').textContent = state.dealer.cards.length ? (state.dealer.blackjack ? 'Blackjack' : String(state.dealer.value)) : '';
   syncDealt();
 
@@ -1161,6 +1354,7 @@ function drawSeats() {
       ring.append(el('span', 'avatar'));
       const saldo = el('span');
       saldo.append(el('i', 'lbl', 'Balance '), el('b', 'bal'));
+      saldo.append(el('i', 'glass'));
       const insats = el('span', '', 'Bet ');
       insats.append(el('b', 'stake'));
       text.lastChild.append(saldo, insats);
@@ -1186,6 +1380,7 @@ function drawSeats() {
     seat.querySelector('.tag').textContent = p.rebought ? 'Back soon' : p.out ? 'Out' : !p.connected ? 'Away' : turn ? 'Playing'
       : state.phase === 'betting' && p.bet ? 'Ready' : p.bot ? 'Bot' : '';
     Fx.count(seat.querySelector('.bal'), p.balance, num, { delay: state.phase === 'results' ? 1900 : 0 });
+    seat.querySelector('.glass').textContent = p.glass ? ` ${DRINK_ICON[p.glass]}` : '';
     seat.querySelector('.stake').textContent = p.bet ? num(p.bet) : '–';
 
     const dealt = p.hands.filter((h) => h.cards.length); // rutan med marker ligger kvar tills första kortet kommer
@@ -1408,7 +1603,7 @@ function drawSoundButton() {
   $('sound').textContent = Sound.on ? '🔊' : '🔇';
   $('sound').setAttribute('aria-label', Sound.on ? 'Mute' : 'Unmute');
 }
-$('sound').onclick = () => { Sound.toggle(); drawSoundButton(); Sound.play('chip'); };
+$('sound').onclick = () => { Sound.toggle(); if (!Sound.on) Voice.stop(); drawSoundButton(); Sound.play('chip'); };
 drawSoundButton();
 function drawMusicButtons() {
   document.querySelectorAll('.music').forEach((b) => {
@@ -1428,6 +1623,7 @@ setInterval(() => {
   if (left !== null && left < 900 && target && state.betLimits && !$('betGo').disabled) $('betGo').click();
   if (second !== lastTick) {
     lastTick = second;
+    if (second === 5 && state.phase === 'betting' && !state.tournament?.final && lastCall !== state.round && state.players.some((p) => p.playing && !p.eliminated && !p.out && !p.bet && p.id !== state.bankId)) { lastCall = state.round; speak('Last call. Any more bets?'); }
     if (second > 0 && second <= 3 && (state.actions.length || state.betLimits)) Sound.play('tick');
   }
   $('clock').textContent = left === null ? '' : Math.ceil(left / 1000);

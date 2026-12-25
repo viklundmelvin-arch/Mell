@@ -166,6 +166,7 @@ function createGameServer({ timings } = {}) {
     on('start', () => { requireRoom(); room.start(member.id); });
     on('again', () => { requireRoom(); room.playAgain(member.id); });
     on('bet', ({ amount, pairs, plus3 }) => { requireRoom(); room.bet(member.id, amount, pairs, plus3); });
+    on('drink', ({ item }) => { requireRoom(); room.drink(member.id, item); });
     on('deal', () => { requireRoom(); room.dealerAct(member.id); });
     on('profile', ({ name, avatar }) => { requireRoom(); room.setProfile(member.id, name, avatar); });
     on('action', ({ action, seq }) => { requireRoom(); room.act(member.id, action, seq); });

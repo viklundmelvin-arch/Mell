@@ -24,11 +24,19 @@ You walk into a 3D bar and fly to your table, then tap a chair to choose where y
 
 **To bet,** tap your circle and then your chips. Tap PP or 21+3 and then your chips for a side bet. If time runs out, the chips you have placed count.
 
+**The table is 3D while you play.** Cards fly from the shoe, chips move between you and the dealer, and the camera leans in when it is time to bet. Slow device? Turn it off under ⚙️ and play on the flat table.
+
+**The dealer talks:** "Place your bets", "Box number 4: 14. Hit or stand?", "Too many". The box number is your seat. It uses the voices built into the browser, so it is free and nothing is sent anywhere. A browser without an English voice only shows the text.
+
+**The bar:** tap 🍸 to buy a drink with your chips. Each one makes the room sway more, up to double vision. It wears off after a few rounds, and water (free) or an espresso helps. You can never drink up your last bet, and drinks do not count as a lost hand, but they do lower your total. In the final everything is on the house. The sway can be turned off under ⚙️, and it is always off for people who have asked their device for less motion.
+
+**The final** has a dark room, a crowd that roars, gasps and cheers with the cards, and a heartbeat that speeds up when the dealer draws.
+
 **The Salon Pass** unlocks frames, chairs and card backs as you level up through six tiers, from Bronze to Black. Memberships (Guest, Gold and Black) are free. There are no payments in the game.
 
 **Tournament** and **Solo casino table** can be played against bots, and the host can add bots to any empty seat. Bots only see what a player would see, and a friend who joins a full room takes a bot's seat.
 
-Tap 💡 for tips: the move with the best odds is marked on your turn. Levels and trophies are saved in your own browser.
+Turn on **Best move tips** under ⚙️: the move with the best odds is marked on your turn. Levels and trophies are saved in your own browser.
 
 On a computer you can play with the keys H (hit), S (stand), D (double) and P (split).
 
@@ -85,8 +93,9 @@ npm test
 
 - `game/rules.js` – card values, legal moves and payouts
 - `game/room.js` – rooms, stakes, turns, rebuys, the tournament, and what each player may see
+- `game/bar.js` – the drinks, what they cost and how strong they are
 - `game/bots.js` – the bots
 - `server.js` – web server, Socket.IO and chat
-- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `strategy.js` knows the best move, `career.js` keeps levels, trophies and the pass, `scene.js` builds the 3D bar with [Three.js](https://threejs.org), `portrait.js` draws the house dealers, `music.js` plays the jazz trio, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
+- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `strategy.js` knows the best move, `career.js` keeps levels, trophies and the pass, `scene.js` builds the 3D bar with [Three.js](https://threejs.org), `play.js` the game on the 3D table, `voice.js` the dealer's voice, `arena.js` the crowd in the final, `portrait.js` draws the house dealers, `music.js` plays the jazz trio, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
 - `public/ljud/` – recorded card and chip sounds from [Kenney](https://kenney.nl) (Casino Audio, CC0)
 - `test/` – automated tests

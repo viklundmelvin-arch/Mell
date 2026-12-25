@@ -16,7 +16,7 @@ const Music = (() => {
   const hz = (n) => 440 * 2 ** ((n - 69) / 12);
   const chance = (p) => Math.random() < p;
   let ctx; let bus; let hall; let noise; let timer; let crowd;
-  let next = 0; let beat = 0; let line = 76; let duck = 1;
+  let next = 0; let beat = 0; let line = 76; let duck = 1; let talk = 1;
 
   function setup(graph) {
     ({ ctx } = graph);
@@ -142,7 +142,7 @@ const Music = (() => {
     if (play && !ctx) setup(graph);
     if (!ctx) return;
     bus.gain.cancelScheduledValues(ctx.currentTime);
-    bus.gain.setTargetAtTime(play ? 0.55 * duck : 0, ctx.currentTime, play ? 0.8 : 0.12);
+    bus.gain.setTargetAtTime(play ? 0.55 * duck * talk : 0, ctx.currentTime, play ? (talk < 1 ? 0.12 : 0.8) : 0.12);
     clearInterval(timer);
     timer = play ? setInterval(tick, 150) : null;
   }
@@ -156,6 +156,8 @@ const Music = (() => {
       try { localStorage.setItem(KEY, on ? 'på' : 'av'); } catch { /* privat läge */ }
       sync();
     },
+    // Musiken går ner medan dealern pratar
+    duck(yes) { talk = yes ? 0.4 : 1; if (ctx) sync(); },
     // Lägre volym vid bordet än i baren
     level(v) { if (v !== duck) { duck = v; sync(); } },
   };

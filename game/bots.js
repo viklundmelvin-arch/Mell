@@ -32,7 +32,9 @@ function bet(room, m) {
   const desperate = room.stage && room.round >= room.totalRounds && room.net(m) === Math.min(...table) && new Set(table).size > 1;
   const amount = desperate ? max : Math.min(max, min * (1 + Math.floor(Math.random() ** 2 * (max / min) * 0.7)));
   const extra = () => (Math.random() < 0.15 && m.balance - amount >= min * 4 ? Math.min(side, min) : 0);
-  room.bet(m.id, amount, extra(), extra());
+  // Ibland beställer boten något, om den har råd
+  if (!m.bet && Math.random() < 0.08 && m.tipsy < 2 && m.balance > room.stakes.min * 40) room.drink(m.id, pick(['beer', 'martini', 'whiskey', 'champagne', 'water']));
+  room.bet(m.id, Math.min(amount, room.betMax(m)), extra(), extra());
 }
 
 function act(room, m) {

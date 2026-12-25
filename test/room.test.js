@@ -610,3 +610,51 @@ test('turnering: lämnar motståndaren i finalen vinner den som är kvar', (t) =
   const { room, p } = tournament(t, 2, (r, l, q) => { if (r.phase === 'playing') r.leave(q[0].id); });
   assert.deepEqual(room.standings().map((x) => x.name), [p[1].name]);
 });
+
+test('en drink kostar marker, gör en yr och räknas inte som en förlorad hand', (t) => {
+  const { room, p, until, act, go, tick } = setup(t, '10 10 10 9 9 9');
+  assert.throws(() => room.drink(p[0].id, 'beer'), /closed/);
+  room.start(p[0].id);
+  assert.throws(() => room.drink(p[0].id, 'rom'), /menu/);
+  room.drink(p[0].id, 'martini');
+  assert.equal(p[0].balance, 950);
+  assert.equal(p[0].tipsy, 2);
+  assert.throws(() => room.drink(p[0].id, 'beer'), /One at a time/);
+  tick(2600);
+  room.drink(p[0].id, 'espresso');
+  assert.equal(p[0].tipsy, 0);
+  assert.equal(room.view(p[1].id).players[0].glass, 'espresso');
+  go(100, 100);
+  until('playing');
+  act(p[0], 'stand');
+  act(p[1], 'stand');
+  until('results');
+  assert.equal(p[0].roundNet, 0);
+  assert.equal(p[0].stats.lost, 0);
+  assert.equal(room.net(p[0]), -60);
+});
+
+test('bartendern säger stopp och man kan inte dricka upp sin sista insats', (t) => {
+  const { room, p, tick } = setup(t, '10 10 9 9 9 9');
+  room.t.bet = 1e6;
+  room.start(p[0].id);
+  for (let i = 0; i < 3; i++) { room.drink(p[0].id, 'whiskey'); tick(2600); }
+  assert.throws(() => room.drink(p[0].id, 'beer'), /enough/);
+  room.drink(p[0].id, 'water');
+  assert.equal(p[0].tipsy, 5);
+  p[1].balance = 30;
+  assert.throws(() => room.drink(p[1].id, 'beer') || room.drink(p[1].id, 'whiskey'), /One at a time|next bet/);
+  p[1].nextDrink = 0;
+  assert.throws(() => room.drink(p[1].id, 'espresso'), /next bet/);
+  assert.equal(p[1].balance, 10);
+});
+
+test('den som är dealer kan inte dricka upp de andras vinster', (t) => {
+  const { room, p } = setup(t, '10 10 9 9 9 9');
+  room.setMode(p[0].id, 2);
+  room.start(p[0].id);
+  assert.equal(room.bankId, p[0].id);
+  assert.throws(() => room.drink(p[0].id, 'beer'), /after the hand/);
+  assert.equal(room.view(p[0].id).bar, null);
+  assert.ok(room.view(p[1].id).bar);
+});

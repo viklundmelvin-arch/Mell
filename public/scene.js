@@ -1,5 +1,5 @@
-// Salongen i 3D: baren, borden och kameran. Ritas bara på startsidan och i lobbyn.
-// app.js styr den via window.Lounge och klarar sig utan den om WebGL saknas.
+// Salongen i 3D: baren, borden och kameran. Samma scen används på startsidan, i lobbyn och i spelet.
+// play.js lägger spelet ovanpå samma bord. app.js styr den via window.Lounge och klarar sig utan den om WebGL saknas.
 import * as T from 'three';
 
 const canvas = document.getElementById('scene');
@@ -201,12 +201,15 @@ const box = (w, h, d, mat, x, y, z, parent) => mesh(new T.BoxGeometry(w, h, d), 
 
 // ---------- blackjackbord ----------
 // Stol 1 är längst till höger, precis som korten delas
-const RX = 1.55;
-const RZ = 1.35;
-const seatAt = (i, d = 0.52) => {
-  const a = (12 + (i - 1) * 31.2) * Math.PI / 180;
-  return V(Math.cos(a) * (RX + d), 0, -0.5 + Math.sin(a) * (RZ + d));
+const RX = 1.7;
+const RZ = 1.5;
+const seatAngle = (i) => (22 + (i - 1) * 27.2) * Math.PI / 180;
+// d: avstånd ut från bordskanten, side: i sidled åt vänster sett från spelaren
+const seatAt = (i, d = 0.52, side = 0, y = 0) => {
+  const a = seatAngle(i);
+  return V(Math.cos(a) * (RX + d) - Math.sin(a) * side, y, -0.5 + Math.sin(a) * (RZ + d) + Math.cos(a) * side);
 };
+const BOX = { main: -0.27, side: 0.215, cards: -0.62 }; // rutornas plats framför varje stol
 function outline(grow) {
   const s = new T.Shape();
   s.moveTo(-RX - grow, -0.5 - grow);
@@ -217,28 +220,39 @@ function outline(grow) {
 }
 function drawFelt(g, level) {
   const [hi, mid, lo] = FELT[level];
-  const W = 1024; const H = 512; const px = W / 3.2;
-  const at = (x, z) => [(x + 1.6) * px, (z + 0.6) * H / 1.6];
+  const W = 2048; const H = 1024; const px = W / 3.5;
+  const at = (x, z) => [(x + 1.75) * px, (z + 0.6) * px];
   const r = g.createRadialGradient(W / 2, H * 0.35, 30, W / 2, H * 0.4, W * 0.55);
   r.addColorStop(0, hi); r.addColorStop(0.5, mid); r.addColorStop(1, lo);
   g.fillStyle = r; g.fillRect(0, 0, W, H);
   g.fillStyle = 'rgba(0,0,0,.09)';
-  for (let i = 0; i < 9000; i++) g.fillRect(Math.random() * W, Math.random() * H, 1.4, 1.4);
+  for (let i = 0; i < 26000; i++) g.fillRect(Math.random() * W, Math.random() * H, 1.7, 1.7);
   g.strokeStyle = '#F2C14E'; g.fillStyle = '#FFDF8F'; g.lineWidth = 4;
   for (let i = 1; i <= 6; i++) {
-    const p = seatAt(i, -0.36);
-    g.beginPath(); g.arc(...at(p.x, p.z), 36, 0, 7); g.stroke();
+    const ring = (side, radius, text, size) => {
+      const p = seatAt(i, BOX.main, side);
+      g.save();
+      g.translate(...at(p.x, p.z));
+      g.beginPath(); g.arc(0, 0, radius * px, 0, 7); g.fillStyle = 'rgba(0,0,0,.16)'; g.fill(); g.stroke();
+      g.rotate(-(Math.PI / 2 - seatAngle(i)) * 0.6);
+      g.fillStyle = text.length > 1 ? '#FFDF8F' : 'rgba(255,223,143,.42)'; g.font = `700 ${size}px Sora, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+      g.fillText(text, 0, 2);
+      g.restore();
+    };
+    g.lineWidth = 5; ring(0, 0.115, String(i), 78);
+    g.lineWidth = 3; ring(BOX.side, 0.07, 'PP', 34); ring(-BOX.side, 0.07, '21+3', 26);
   }
-  g.font = '700 42px Sora, sans-serif'; g.textAlign = 'center';
-  g.fillText('BLACKJACK PAYS 3 TO 2', W / 2, H * 0.44);
-  g.font = '600 21px Sora, sans-serif'; g.fillStyle = '#fff';
-  g.fillText('DEALER DRAWS TO 16 AND STANDS ON 17', W / 2, H * 0.51);
+  g.textBaseline = 'alphabetic'; g.textAlign = 'center';
+  g.font = '700 58px Sora, sans-serif'; g.fillStyle = '#FFDF8F';
+  g.fillText('BLACKJACK PAYS 3 TO 2', ...at(0, 0.09));
+  g.font = '600 29px Sora, sans-serif'; g.fillStyle = '#fff';
+  g.fillText('DEALER DRAWS TO 16 AND STANDS ON 17', ...at(0, 0.165));
 }
 let feltCanvas;
-const feltMap = paint(1024, 512, (g) => { feltCanvas = g; drawFelt(g, 0); });
+const feltMap = paint(2048, 1024, (g) => { feltCanvas = g; drawFelt(g, 0); });
 feltMap.wrapS = feltMap.wrapT = T.RepeatWrapping;
-feltMap.repeat.set(1 / 3.2, -1 / 1.6);
-feltMap.offset.set(0.5, 0.625);
+feltMap.repeat.set(1 / 3.5, -1 / 1.75);
+feltMap.offset.set(0.5, 1 - 0.6 / 1.75);
 const felt = std('#ffffff', 0.92, 0, { map: feltMap, envMapIntensity: 0.3 });
 
 const velvetOf = (color) => std(color, 0.7, 0.02);
@@ -304,6 +318,7 @@ function table(colors, detail) {
   mesh(new T.CylinderGeometry(0.34, 0.46, 0.8, 32), wood, 0, 0.42, 0.05, g);
   mesh(new T.CylinderGeometry(0.6, 0.66, 0.06, 40), brass, 0, 0.03, 0.05, g);
   const chairs = [];
+  const decor = new T.Group(); // korten och markerna som bara är pynt i lobbyn
   for (let i = 1; i <= 6; i++) {
     const c = chair(colors);
     c.position.copy(seatAt(i));
@@ -315,16 +330,18 @@ function table(colors, detail) {
   if (detail) {
     box(0.86, 0.035, 0.16, dark, 0, 0.96, -0.4, g);
     for (let i = 0; i < 9; i++) for (const row of [-0.035, 0.035]) chips(g, -0.36 + i * 0.09, -0.4 + row, i % 5, 4 + (i * 3) % 5);
-    const shoe = box(0.2, 0.13, 0.3, std('#15151B', 0.25, 0.3), 1.12, 1.01, -0.28, g);
+    const shoe = box(0.2, 0.13, 0.3, std('#15151B', 0.25, 0.3), 1.36, 1.01, -0.4, g);
     shoe.rotation.y = -0.5;
-    card(g, 'A', '♠', -0.09, -0.16, 0.05); card(g, 'K', '♥', 0.06, -0.15, -0.06, 0.959);
-    card(g, 'Q', '♠', -0.04, 0.42, 0.1); card(g, 'J', '♦', 0.03, 0.44, -0.05, 0.959);
+    box(0.2, 0.05, 0.26, std('#15151B', 0.25, 0.3), -1.36, 0.97, -0.4, g); // lådan för spelade kort
+    g.add(decor);
+    card(decor, 'A', '♠', -0.09, -0.16, 0.05); card(decor, 'K', '♥', 0.06, -0.15, -0.06, 0.959);
+    card(decor, 'Q', '♠', -0.04, 0.42, 0.1); card(decor, 'J', '♦', 0.03, 0.44, -0.05, 0.959);
     [[3, 0, 6], [3, 3, 4], [4, 1, 7], [2, 2, 5], [5, 3, 3], [1, 4, 4]].forEach(([i, k, n]) => {
-      const p = seatAt(i, -0.36);
-      chips(g, p.x + (k - 1.5) * 0.03, p.z, k, n);
+      const p = seatAt(i, BOX.main);
+      chips(decor, p.x + (k - 1.5) * 0.03, p.z, k, n);
     });
   }
-  return { g, chairs };
+  return { g, chairs, decor };
 }
 const main = table('#8A4B22', true);
 scene.add(main.g);
@@ -364,7 +381,9 @@ let chandelier;
 }
 
 // ---------- ljus ----------
-scene.add(new T.HemisphereLight('#5872B0', '#1A0E08', 0.55));
+const sky = new T.HemisphereLight('#5872B0', '#1A0E08', 0.55);
+const lamps = [];
+scene.add(sky);
 const key = new T.SpotLight('#FFE1B4', 95, 12, 0.62, 0.75, 1.8);
 key.position.set(0.3, 4.4, -0.4);
 key.target.position.set(0, 0.8, 0.35);
@@ -378,6 +397,7 @@ for (const [color, power, x, y, z, far] of [['#FFB160', 26, -2.8, 2.5, -5.6, 9],
   const l = new T.PointLight(color, power, far, 1.9);
   l.position.set(x, y, z);
   scene.add(l);
+  lamps.push(l);
 }
 // Damm som svävar i ljuset
 const dust = new T.Points(new T.BufferGeometry(), new T.PointsMaterial({ map: halo, size: 0.035, transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false }));
@@ -405,7 +425,7 @@ function lobbyPos() {
   const h = canvas.clientHeight || 1;
   const a = area || { width: canvas.clientWidth, height: h };
   const unit = Math.tan(camera.fov * Math.PI / 360) * 2 / h; // meter per bildpunkt på en meters håll
-  const need = Math.max(5.5 / (a.width * unit), 3.9 / (a.height * unit));
+  const need = Math.max(6 / (a.width * unit), 4.1 / (a.height * unit));
   return aim.clone().addScaledVector(lobbyDir(), need);
 }
 function layout() {
@@ -419,7 +439,10 @@ function layout() {
   camera.setViewOffset(w, h, w / 2 - (a.left + a.width / 2), h / 2 - (a.top + a.height / 2), w, h);
   camera.updateProjectionMatrix();
 }
+const hooks = { camera: null, tick: null }; // fylls i av play.js
+let roll = 0;
 function place(t) {
+  roll = 0;
   chandelier.visible = view === 'home' && !(flight && t - flight.start > flight.ms * 0.55);
   if (flight) {
     const k = Math.min(1, (t - flight.start) / flight.ms);
@@ -427,6 +450,8 @@ function place(t) {
     flight.path.getPoint(e, now.pos);
     flight.looks.getPoint(e, now.look);
     if (k === 1) { const done = flight.done; flight = null; view = 'lobby'; done(); }
+  } else if (view === 'play' && hooks.camera) {
+    roll = hooks.camera(now, t, area) || 0;
   } else if (view === 'lobby') {
     now.pos.copy(lobbyPos());
     now.look.copy(aim);
@@ -439,13 +464,16 @@ function place(t) {
   }
   camera.position.copy(now.pos);
   camera.lookAt(now.look);
+  if (roll) camera.rotateZ(roll);
   camera.updateMatrixWorld();
 }
 function render(t = performance.now()) {
   place(t);
+  if (view === 'play') hooks.tick?.(t);
   dust.rotation.y = t / 90000;
   dust.position.y = Math.sin(t / 5000) * 0.1;
   renderer.render(scene, camera);
+  if (view === 'play') hooks.after?.(t);
 }
 // Orkar inte telefonen sänks upplösningen i två steg, så att rörelsen håller sig mjuk
 let quality = 1;
@@ -472,8 +500,9 @@ window.Lounge = {
   stop() { running = false; },
   // rect: ytan där bordet ska synas, i bildpunkter räknat från scenens hörn
   frame(rect) { area = rect; layout(); if (running) render(); },
-  home() { view = 'home'; flight = null; },
-  lobby() { view = 'lobby'; flight = null; if (running) render(); },
+  home() { view = 'home'; flight = null; main.decor.visible = true; },
+  play() { view = 'play'; flight = null; main.decor.visible = false; },
+  lobby() { view = 'lobby'; flight = null; main.decor.visible = true; if (running) render(); },
   get flying() { return !!flight; },
   // Från dörren, längs baren och runt till bordet
   fly() {
@@ -509,3 +538,5 @@ document.fonts?.load('700 40px Sora').then(() => { drawFelt(feltCanvas, Number(d
 renderer.shadowMap.needsUpdate = true;
 layout();
 window.dispatchEvent(new Event('lounge'));
+
+export { V, scene, camera, renderer, paint, std, mesh, seatAt, seatAngle, BOX, chipGeo, chipMats, main, brass, halo, key, sky, lamps, hooks, calm, canvas };
