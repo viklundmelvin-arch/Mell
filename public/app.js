@@ -302,7 +302,13 @@ function drawBet() {
 }
 function setBet(v) { if (v > wanted[target]) Sound.play('chip'); wanted[target] = v; drawBet(); }
 document.querySelectorAll('[data-target]').forEach((b) => { b.onclick = () => { target = b.dataset.target; drawBet(); }; });
-document.querySelectorAll('[data-x]').forEach((b) => { b.onclick = () => setBet(wanted[target] + chipWorth(b)); });
+document.querySelectorAll('[data-x]').forEach((b) => {
+  b.onclick = () => {
+    setBet(wanted[target] + chipWorth(b));
+    const spot = document.querySelector(`.seat.me .${{ main: 'spot', pairs: 'pp', plus3: 'p3' }[target]}`);
+    Fx.fly(b.getBoundingClientRect(), spot?.getBoundingClientRect(), { n: 1, cls: b.className.replace('chip', ''), size: 40 });
+  };
+});
 $('betClear').onclick = () => { Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 }); target = 'main'; drawBet(); };
 $('betMax').onclick = () => setBet(roomFor(target));
 $('oddsBtn').onclick = () => $('odds').showModal();
@@ -331,6 +337,12 @@ $('betGo').onclick = () => {
 $('promptBtn').onclick = () => call('deal');
 $('rebuyBtn').onclick = () => call('rebuy');
 $('passBtn').onclick = () => call('sitout');
+const KEYS = { h: 'hit', s: 'stand', d: 'double', p: 'split' };
+document.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || $('game').hidden || e.target.closest('input, dialog')) return;
+  const b = document.querySelector(`[data-action="${KEYS[e.key.toLowerCase()]}"]`);
+  if (b && !b.hidden && !$('actions').hidden) b.click();
+});
 document.querySelectorAll('[data-action]').forEach((b) => {
   b.onclick = () => call('action', { action: b.dataset.action, seq: state.seq });
 });
@@ -356,7 +368,22 @@ function paintFace(face, card) {
   const red = card.suit === 'H' || card.suit === 'D';
   face.className = `face${red ? ' red' : ''}`;
   const rank = card.rank;
-  face.replaceChildren(el('span', rank.length > 1 ? 'two' : '', rank), el('span', 's1', SUIT[card.suit]), el('span', 's2', SUIT[card.suit]));
+  const corner = (cls) => {
+    const n = el('span', `ix ${cls}${rank.length > 1 ? ' two' : ''}`);
+    n.append(el('b', '', rank), el('i', '', SUIT[card.suit]));
+    return n;
+  };
+  const art = el('span', 'art');
+  if ('JQK'.includes(rank)) { art.classList.add('court'); art.innerHTML = CardArt.court(rank, red); }
+  else if (rank === 'A') { art.classList.add('ace'); art.append(el('i', '', SUIT[card.suit])); }
+  else {
+    for (const [x, y] of CardArt.PIPS[rank]) {
+      const pip = el('i', y > 50 ? 'turned' : '', SUIT[card.suit]);
+      pip.style.cssText = `left:${x}%;top:${y}%`;
+      art.append(pip);
+    }
+  }
+  face.replaceChildren(corner('tl'), art, corner('br'), el('span', 'big-suit', SUIT[card.suit]));
 }
 function makeCard(card) {
   const n = el('div', `card${card.hidden ? ' down' : ''}`);
@@ -438,6 +465,9 @@ socket.on('state', (s) => {
   moved = [];
   if (state && (state.code !== s.code || state.stakes.min !== s.stakes.min)) Object.assign(wanted, { main: 0, pairs: 0, plus3: 0 });
   playSounds(state, s);
+  const prev = state && state.code === s.code ? state : null;
+  const level = LEVELS.indexOf(s.stakes.name);
+  document.documentElement.dataset.level = Math.max(0, level);
   animate = !!state && state.code === s.code && !document.hidden;
   seen = new Set(state ? cardsIn(state).map((c) => c.id) : []);
   newCards = 0;
@@ -447,8 +477,82 @@ socket.on('state', (s) => {
   else if (s.phase === 'finished') { drawFinished(); show('finished'); }
   else { drawGame(); show('game'); followTurn(); }
   moved.forEach(([n, old]) => slideFrom(n, old));
+  if (animate) effects(prev, s);
   placeChat();
 });
+
+// Bordet byter färg med insatsnivån
+const LEVELS = ['Casual', 'Regular', 'High roller', 'VIP', 'Legend'];
+const rectOf = (n) => { const r = n?.getBoundingClientRect(); return r?.width ? r : null; };
+const seatOf = (id) => document.querySelector(`.seats [data-seat="${CSS.escape(id)}"]`);
+const COLORS = ['c100', 'c50', '', 'c20'];
+function effects(prev, next) {
+  if (!prev || next.phase === 'lobby') return;
+  if (next.phase === 'finished') { if (prev.phase !== 'finished') Fx.rain(); return; }
+  const tray = rectOf(document.querySelector('.tray')) || rectOf($('dealerAvatar'));
+  for (const p of next.players) {
+    const seat = seatOf(p.id);
+    const was = prev.players.find((x) => x.id === p.id);
+    if (!seat || !was) continue;
+    const home = rectOf(seat.querySelector('.plate .avatar'));
+    // Insats läggs, dubblas eller delas
+    if (p.bet > was.bet && ['betting', 'playing'].includes(next.phase) && !(p.id === next.you && next.phase === 'betting')) {
+      Fx.fly(home, rectOf(seat.querySelector('.spot')) || rectOf(seat.querySelector('.hands')), { n: 3, cls: COLORS });
+    }
+    if (next.phase === 'side' && prev.phase !== 'side') {
+      for (const x of p.sideResults || []) {
+        const spot = rectOf(seat.querySelector(x.type === 'pairs' ? '.pp' : '.p3'));
+        if (x.net > 0) { Fx.fly(tray, spot, { n: 6, cls: COLORS }); Fx.fly(spot, home, { n: 6, delay: 1100, cls: COLORS }); if (spot) { const m = Fx.mid(spot); Fx.burst(m.x, m.y, { sparks: 26, coins: 8, delay: 0.7, power: 380 }); } }
+        else Fx.fly(spot, tray, { n: 2, cls: COLORS });
+      }
+    }
+    if (next.phase === 'results' && prev.phase !== 'results') {
+      p.hands.forEach((h, k) => {
+        const stack = seat.querySelectorAll('.hand')[k]?.querySelector('.stack');
+        const spot = rectOf(stack) || rectOf(seat.querySelector('.hands'));
+        const net = h.result?.net || 0;
+        const take = (ms) => stack && setTimeout(() => stack.classList.add('gone'), ms);
+        if (net > 0) {
+          Fx.fly(tray, spot, { n: 5, delay: 500, cls: COLORS });
+          Fx.fly(spot, home, { n: 7, delay: 1700, cls: COLORS });
+          take(1800);
+        } else if (net < 0) { Fx.fly(spot, tray, { n: 4, delay: 500, cls: COLORS }); take(550); }
+        else { Fx.fly(spot, home, { n: 3, delay: 1100, cls: COLORS }); take(1150); }
+      });
+    }
+    // En blackjack syns direkt när den delats ut
+    p.hands.forEach((h, k) => {
+      if (!h.blackjack || was.hands[k]?.blackjack) return;
+      const at = rectOf(seat.querySelectorAll('.hand')[k]);
+      if (at) { const m = Fx.mid(at); Fx.burst(m.x, m.y, { sparks: 60, coins: 16, delay: 1.5 }); }
+    });
+  }
+  if (next.phase === 'results' && prev.phase !== 'results') {
+    const me = next.players.find((p) => p.id === next.you);
+    const at = rectOf($('banner'));
+    if (at && me.roundNet > 0) {
+      const m = Fx.mid(at);
+      const big = me.hands.some((h) => h.result?.outcome === 'blackjack') || me.roundNet >= next.stakes.max;
+      Fx.burst(m.x, m.y, { coins: big ? 70 : 28, sparks: big ? 70 : 24, power: big ? 820 : 560, delay: 1 });
+    }
+  }
+  if (next.phase === 'stage' && prev.phase !== 'stage') {
+    const at = rectOf($('stage'));
+    if (at) { const m = Fx.mid(at); Fx.burst(m.x, m.y, { sparks: 80, power: 700, delay: 0.5 }); }
+  }
+  if (next.phase === 'betting' && next.reshuffled && prev.phase !== 'betting') riffle();
+}
+// Ny kortlek: korten bläddras ner i kortskon
+function riffle() {
+  const shoe = $('shoe');
+  if (calm.matches || !shoe.animate || !shoe.offsetWidth) return;
+  for (let i = 0; i < 12; i++) {
+    const c = el('span', 'riffle');
+    shoe.append(c);
+    const side = i % 2 ? 1 : -1;
+    c.animate([{ transform: `translate(${side * 70}px, 90px) rotate(${side * 35}deg)`, opacity: 0 }, { opacity: 1, offset: 0.25 }, { transform: 'none', opacity: 1 }], { duration: 520, delay: i * 75, easing: 'ease-in', fill: 'both' }).onfinish = () => c.remove();
+  }
+}
 
 const cardsIn = (s) => [...s.dealer.cards, ...s.players.flatMap((p) => p.hands.flatMap((h) => h.cards))];
 const isHost = () => state.you === state.hostId;
@@ -470,9 +574,14 @@ function drawLobby() {
       li.append(b);
     }
     return li;
+  }), ...Array.from({ length: Math.max(0, 6 - state.players.length) }, () => {
+    const li = el('li', 'open');
+    li.append(el('span', 'avatar'), el('span', 'grow', 'Open seat'));
+    return li;
   }));
   $('levels').replaceChildren(...state.levels.map((l, i) => {
     const b = el('button', 'level');
+    b.dataset.felt = i;
     b.type = 'button';
     b.append(el('b', '', l.name), el('span', '', `${tiny(l.min)}–${tiny(l.max)}`), el('small', '', `Buy-in ${tiny(l.buyIn)}`));
     b.setAttribute('aria-pressed', i === state.level);
@@ -519,7 +628,7 @@ function statusText(me) {
     case 'side': return 'Settling the side bets';
     case 'playing':
       if (state.turn.playerId !== state.you) return `${possessive(nameOf(state.turn.playerId))} turn`;
-      return me.hands.length > 1 ? `Your turn, hand ${state.turn.handIndex + 1} of 2` : 'Your turn';
+      return `Your turn: ${me.hands.length > 1 ? `hand ${state.turn.handIndex + 1} of 2, ` : ''}${valueText(me.hands[state.turn.handIndex])} against ${state.dealer.value}`;
     case 'dealer': return bank ? 'Your turn as dealer' : `${possessive(state.dealer.name)} turn`;
     default: return watching && !me.hands.length ? watching : 'Next round starts soon';
   }
@@ -580,27 +689,50 @@ function drawBanner(me) {
   if (!show) return;
   const net = me.roundNet;
   const bj = me.hands.some((h) => h.result?.outcome === 'blackjack');
-  $('banner').className = `banner ${net > 0 ? 'plus' : net < 0 ? 'minus' : 'even'}`;
+  $('banner').className = `banner ${net > 0 ? 'plus' : net < 0 ? 'minus' : 'even'}${net > 0 && bj ? ' bj' : ''}`;
   $('banner').firstChild.textContent = net > 0 ? (bj ? 'Blackjack!' : 'You win') : net < 0 ? 'You lose' : 'Push';
-  $('banner').lastChild.textContent = state.tournament?.final ? (net ? finalScore() : 'Play it again') : net ? signed(net) : 'Your bet is returned';
+  const sum = $('banner').lastChild;
+  if (net && !state.tournament?.final) {
+    if (sum.dataset.round !== String(state.round)) Fx.count(sum, net, signed, { from: animate && net > 0 ? 0 : net, delay: 1000 });
+    sum.dataset.round = state.round;
+  } else { sum._to = undefined; delete sum.dataset.round; sum.textContent = state.tournament?.final ? (net ? finalScore() : 'Play it again') : 'Your bet is returned'; }
 }
 
+const shownChips = new Map();
 function drawGame() {
   const me = state.players.find((p) => p.id === state.you);
   const t = state.tournament;
   $('roundInfo').textContent = t?.final ? `Final · ${finalScore()}` : t ? `Stage ${t.stage} · Round ${Math.max(1, state.round)} of ${state.totalRounds}`
     : `${isBankMode() ? `${MODE[state.mode]} · ` : ''}Round ${state.round} of ${state.totalRounds}`;
   $('gameCode').textContent = state.code;
+  const tops = new Map([...$('board').children].map((n) => [n.dataset.id, n.getBoundingClientRect()]));
+  const most = Math.max(1, ...state.standings.map((p) => p.chips));
   $('board').replaceChildren(...state.standings.map((p) => {
     const li = el('li', `${p.place === 1 ? 'first' : ''}${p.id === state.you ? ' me' : ''}${p.out ? ' gone' : ''}`);
+    li.dataset.id = p.id;
+    li.style.setProperty('--w', p.eliminated ? 0 : p.chips / most);
+    const chips = el('b');
+    if (p.eliminated || t?.final) chips.textContent = p.eliminated ? 'Out' : plural(p.wins, 'win');
+    else {
+      Fx.count(chips, p.chips, num, { from: animate ? shownChips.get(p.id) : p.chips });
+      shownChips.set(p.id, p.chips);
+    }
     const dots = el('span', 'dots');
     dots.setAttribute('aria-hidden', 'true');
     p.history.forEach((h) => dots.append(el('i', h)));
-    li.append(el('span', 'place', `${p.place}.`), avatarEl(p.avatar), el('span', 'nm', p.name), el('b', '', p.eliminated ? 'Out' : t?.final ? plural(p.wins, 'win') : num(p.chips)));
+    li.append(el('span', 'place', `${p.place}.`), avatarEl(p.avatar), el('span', 'nm', p.name), chips);
     if (p.rebuys) li.append(el('small', '', plural(p.rebuys, 'rebuy')));
     li.append(dots);
     return li;
   }));
+  // Byter någon plats i listan glider raden dit
+  if (animate && !calm.matches) {
+    for (const li of $('board').children) {
+      const old = tops.get(li.dataset.id);
+      const now = li.getBoundingClientRect();
+      if (old && (Math.abs(old.top - now.top) > 2 || Math.abs(old.left - now.left) > 2)) li.animate([{ transform: `translate(${old.left - now.left}px, ${old.top - now.top}px)` }, { transform: 'none' }], { duration: 650, easing: 'cubic-bezier(.2,.8,.2,1)' });
+    }
+  }
 
   const bank = state.players.find((p) => p.id === state.bankId);
   if (bank) $('dealer').dataset.seat = bank.id;
@@ -613,6 +745,9 @@ function drawGame() {
   $('dealerValue').textContent = state.dealer.cards.length ? (state.dealer.blackjack ? 'Blackjack' : String(state.dealer.value)) : '';
   syncDealt();
 
+  $('dealer').classList.toggle('turn', state.phase === 'dealer');
+  $('dealer').classList.toggle('bust', state.dealer.value > 21);
+  $('game').classList.toggle('my-turn', state.phase === 'playing' && state.turn.playerId === state.you);
   drawBanner(me);
   drawStage();
   $('rebuyBox').hidden = !state.rebuy;
@@ -623,6 +758,7 @@ function drawGame() {
   $('status').textContent = statusText(me);
   $('betBox').hidden = !state.betLimits;
   document.querySelector('.dock').classList.toggle('betting', !!state.betLimits);
+  $('game').classList.toggle('betting-open', !!state.betLimits);
   if (state.betLimits) drawBet();
   $('actions').hidden = !state.actions.length;
   document.querySelectorAll('[data-action]').forEach((b) => { b.hidden = !state.actions.includes(b.dataset.action); });
@@ -632,6 +768,12 @@ function drawGame() {
 function syncDealt() {
   drawSeats();
   syncCards($('dealerCards'), state.dealer.cards, $('dealerValue'));
+  // Ljuskäglan följer den som spelar
+  const lit = state.phase === 'playing' ? seatOf(state.turn.playerId) : null;
+  const beam = $('beam');
+  beam.className = `beam${lit ? ' on' : state.phase === 'dealer' ? ' on dealer-lit' : ''}`;
+  beam.style.left = lit ? lit.style.getPropertyValue('--x') : '50%';
+  beam.style.bottom = lit ? lit.style.getPropertyValue('--lift') : '';
 }
 
 // Med många spelare på en liten skärm: följ med till den som spelar
@@ -661,7 +803,14 @@ function drawSeats() {
       const plate = el('div', 'plate');
       const text = el('div', 'plate-text');
       text.append(head, el('div', 'money'));
-      plate.append(el('span', 'avatar'), text);
+      const ring = el('span', 'ring');
+      ring.append(el('span', 'avatar'));
+      const saldo = el('span', '', 'Balance ');
+      saldo.append(el('b', 'bal'));
+      const insats = el('span', '', 'Bet ');
+      insats.append(el('b', 'stake'));
+      text.lastChild.append(saldo, insats);
+      plate.append(ring, text);
       const sides = el('div', 'sides');
       sides.append(el('div', 'side pp'), el('div', 'side p3'));
       const area = el('div', 'area');
@@ -678,11 +827,8 @@ function drawSeats() {
     seat.querySelector('.nm').textContent = p.id === state.you ? `${p.name} (you)` : p.name;
     seat.querySelector('.tag').textContent = p.rebought ? 'Back soon' : p.out ? 'Out' : !p.connected ? 'Away' : turn ? 'Playing'
       : state.phase === 'betting' && p.bet ? 'Ready' : '';
-    const saldo = el('span', '', 'Balance ');
-    saldo.append(el('b', '', num(p.balance)));
-    const insats = el('span', '', 'Bet ');
-    insats.append(el('b', '', p.bet ? num(p.bet) : '–'));
-    seat.querySelector('.money').replaceChildren(saldo, insats);
+    Fx.count(seat.querySelector('.bal'), p.balance, num, { delay: state.phase === 'results' ? 1900 : 0 });
+    seat.querySelector('.stake').textContent = p.bet ? num(p.bet) : '–';
 
     const dealt = p.hands.filter((h) => h.cards.length); // rutan med marker ligger kvar tills första kortet kommer
     seat.querySelector('.spot').hidden = dealt.length > 0;
@@ -708,6 +854,8 @@ function drawSeats() {
         n.append(el('div', 'cards'), el('div', 'hand-info'));
         hands.append(n);
       }
+      const out = h.result?.outcome;
+      for (const [cls, on] of [['good', out === 'win' || out === 'blackjack'], ['bad', out === 'lose' || out === 'bust'], ['natural', h.blackjack], ['over', h.value > 21]]) n.classList.toggle(cls, !!on);
       n.classList.toggle('now', p.hands.length > 1 && turn && state.turn.handIndex === k);
       const info = [el('span', 'value', valueText(h))];
       if (h.result) {
@@ -729,7 +877,7 @@ function drawSeats() {
 
 // På breda skärmar sitter spelarna i en båge. Första platsen är längst till höger, precis
 // som på ett riktigt bord, så att korten delas ut från höger till vänster.
-const SPREAD = { 1: 0, 2: 19, 3: 29, 4: 33, 5: 38, 6: 41 };
+const SPREAD = { 1: 0, 2: 19, 3: 29, 4: 36, 5: 38, 6: 41 };
 function seatSpot(players, p) {
   const n = players.length;
   const t = n > 1 ? 1 - (players.indexOf(p) * 2) / (n - 1) : 0;
@@ -754,7 +902,6 @@ function awardsFor(list) {
     .map(([title, [ps, n], fmt]) => ({ title, who: andList(ps), value: fmt(n), avatar: ps[0].avatar }));
 }
 
-let endKey = '';
 function drawFinished() {
   const list = state.standings;
   const top = list.filter((p) => p.place === 1);
@@ -797,15 +944,6 @@ function drawFinished() {
   $('again').hidden = !isHost();
   $('againInfo').textContent = isHost() ? '' : `Waiting for ${nameOf(state.hostId)} to start a new match.`;
 
-  const key = `${state.code}${state.round}${state.seq}`;
-  if (key !== endKey) {
-    endKey = key;
-    $('confetti').replaceChildren(...(broke || calm.matches ? [] : Array.from({ length: 46 }, (_, i) => {
-      const n = el('i');
-      n.style.cssText = `left:${Math.random() * 100}%;background:${['#F2C14E', '#3B82F6', '#F4F6FB', '#B91C1C'][i % 4]};animation-delay:${Math.random() * 2.5}s;animation-duration:${3 + Math.random() * 2.5}s;rotate:${Math.random() * 180}deg`;
-      return n;
-    })));
-  }
 }
 
 // ---------- chatt ----------
@@ -878,7 +1016,18 @@ $('chatForm').onsubmit = async (e) => {
 
 setChatLog([]);
 drawProfile();
-[['A', 'S'], ['K', 'H']].forEach(([rank, suit], id) => $('heroCards').append(makeCard({ id, rank, suit })));
+['10', 'J', 'Q', 'K', 'A'].forEach((rank, id) => {
+  const c = makeCard({ id, rank, suit: 'S' });
+  c.style.setProperty('--i', id - 2);
+  $('heroCards').append(c);
+});
+// Korten på startsidan lutar lätt efter muspekaren
+if (matchMedia('(hover: hover)').matches && !calm.matches) {
+  $('home').addEventListener('pointermove', (e) => {
+    $('heroCards').style.setProperty('--rx', `${(0.5 - e.clientY / innerHeight) * 14}deg`);
+    $('heroCards').style.setProperty('--ry', `${(e.clientX / innerWidth - 0.5) * 18}deg`);
+  });
+}
 
 // ---------- ljud ----------
 // Jämför förra läget med det nya och spelar det som hände däremellan
@@ -921,5 +1070,6 @@ setInterval(() => {
   }
   $('clock').textContent = left === null ? '' : Math.ceil(left / 1000);
   $('clock').classList.toggle('low', left !== null && left < 6000);
+  $('game').style.setProperty('--left', left === null ? 0 : Math.min(1, left / state.phaseMs).toFixed(3));
   $('bar').style.transform = `scaleX(${left === null ? 0 : Math.min(1, left / state.phaseMs)})`;
 }, 100);

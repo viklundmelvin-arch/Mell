@@ -16,7 +16,9 @@ Real-time blackjack for 2–6 players. Play chips only.
 | VIP | 10,000–100,000 | 1,000,000 |
 | Legend | 100,000–1,000,000 | 10,000,000 |
 
-A tournament starts at the level the host picks and moves up one level per stage, up to Legend.
+A tournament starts at the level the host picks and moves up one level per stage, up to Legend. Each level has its own table: green, blue, burgundy, black and purple.
+
+On a computer you can play with the keys H (hit), S (stand), D (double) and P (split).
 
 ## Run it on your computer
 
@@ -72,6 +74,6 @@ npm test
 - `game/rules.js` – card values, legal moves and payouts
 - `game/room.js` – rooms, stakes, turns, rebuys, the tournament, and what each player may see
 - `server.js` – web server, Socket.IO and chat
-- `public/` – what the browser shows (`avatar.js` draws the avatars, `sound.js` plays the sounds)
+- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
 - `public/ljud/` – recorded card and chip sounds from [Kenney](https://kenney.nl) (Casino Audio, CC0)
 - `test/` – automated tests

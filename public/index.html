@@ -12,13 +12,18 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <div class="room" aria-hidden="true"><i></i><i></i><i></i></div>
+  <canvas id="fx" aria-hidden="true"></canvas>
   <div id="offline" class="offline" role="status" hidden>Connection lost. Trying again…</div>
   <div id="toast" class="toast" role="alert" hidden></div>
 
   <main id="home" class="page" hidden>
-    <div id="heroCards" class="hero-cards" aria-hidden="true"></div>
-    <h1>Blackjack with friends</h1>
-    <p class="lead">Pick a game, share the link and play.</p>
+    <section class="hero">
+      <div id="heroCards" class="hero-cards" aria-hidden="true"></div>
+      <h1><span class="gild">Blackjack</span> with friends</h1>
+      <p class="lead">Your own private table. Pick a game, share the link and play.</p>
+    </section>
+    <div class="panel">
     <button id="resume" class="btn wide" type="button" hidden></button>
     <form id="homeForm" novalidate>
       <label for="name">You</label>
@@ -43,10 +48,12 @@
       </section>
     </form>
     <p class="fine">Play chips only. No real money.</p>
+    </div>
   </main>
 
   <main id="lobby" class="page" hidden>
     <h1>Room <span id="lobbyCode" class="code"></span></h1>
+    <div class="lobby-grid"><section class="panel">
     <label for="link">Send the link to your friends</label>
     <div class="join-row">
       <input id="link" readonly>
@@ -54,6 +61,7 @@
     </div>
     <h2 id="lobbyCount"></h2>
     <ul id="lobbyList" class="people"></ul>
+    </section><section class="panel">
     <h2>Game</h2>
     <div id="lobbyModes" class="modes" role="group" aria-label="Game"></div>
     <h2>Stakes</h2>
@@ -65,8 +73,9 @@
       <button type="button" class="btn" data-rounds="10">10</button>
       <button type="button" class="btn" data-rounds="20">20</button>
     </fieldset>
-    <button id="start" class="btn primary wide" type="button">Start the match</button>
+    <button id="start" class="btn gold wide" type="button">Start the match</button>
     <p id="lobbyInfo" class="fine" role="status"></p>
+    </section></div>
     <button class="btn quiet leave" type="button">Leave the room</button>
   </main>
 
@@ -80,6 +89,8 @@
     </header>
     <aside class="board" aria-label="Leaderboard"><h2>Leaderboard</h2><ol id="board"></ol></aside>
     <section class="table" aria-label="Table"><div class="felt">
+      <div class="crest" aria-hidden="true"></div>
+      <div id="beam" class="beam" aria-hidden="true"></div>
       <div id="shoe" class="shoe" aria-hidden="true"></div>
       <div id="dealer" class="dealer">
         <div class="tray" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
@@ -126,18 +137,18 @@
           <button type="button" class="btn small" id="betClear">Clear</button>
           <button type="button" class="btn small" id="betMax">Max</button>
         </div>
-        <button type="button" id="betGo" class="btn primary"></button>
+        <button type="button" id="betGo" class="btn gold"></button>
       </div>
       <div id="rebuyBox" class="rebuy-box" hidden>
-        <button type="button" id="rebuyBtn" class="btn primary"></button>
+        <button type="button" id="rebuyBtn" class="btn gold"></button>
         <button type="button" id="passBtn" class="btn">No thanks</button>
       </div>
-      <button type="button" id="promptBtn" class="btn primary" hidden></button>
+      <button type="button" id="promptBtn" class="btn gold" hidden></button>
       <div id="actions" class="actions" hidden>
-        <button type="button" class="btn primary" data-action="hit">Hit</button>
-        <button type="button" class="btn primary" data-action="stand">Stand</button>
-        <button type="button" class="btn" data-action="double">Double</button>
-        <button type="button" class="btn" data-action="split">Split</button>
+        <button type="button" class="btn primary" data-action="hit">Hit<kbd>H</kbd></button>
+        <button type="button" class="btn gold" data-action="stand">Stand<kbd>S</kbd></button>
+        <button type="button" class="btn" data-action="double">Double<kbd>D</kbd></button>
+        <button type="button" class="btn" data-action="split">Split<kbd>P</kbd></button>
       </div>
       <div id="reactions" class="reactions" role="group" aria-label="Reactions"></div>
     </footer>
@@ -145,7 +156,6 @@
 
   <main id="finished" class="end" hidden>
     <div class="spot-light" aria-hidden="true"></div>
-    <div id="confetti" class="confetti" aria-hidden="true"></div>
     <section class="champion">
       <div id="champAvatar" class="champ-avatar"></div>
       <h1 id="winner"></h1>
@@ -158,7 +168,7 @@
       <ol id="finalList"></ol>
     </section>
     <div class="end-actions">
-      <button id="again" class="btn primary wide" type="button">Play again</button>
+      <button id="again" class="btn gold wide" type="button">Play again</button>
       <p id="againInfo" class="fine" role="status"></p>
       <button class="btn quiet leave" type="button">Leave the room</button>
     </div>
@@ -207,6 +217,8 @@
   <script src="/socket.io/socket.io.js"></script>
   <script src="avatar.js"></script>
   <script src="sound.js"></script>
+  <script src="cards.js"></script>
+  <script src="fx.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
