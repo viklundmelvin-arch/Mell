@@ -929,7 +929,7 @@ body:not(.play-3d) .tipsy .table { animation: sway 7s ease-in-out infinite; }
 
 .play-3d .seats { position: absolute; inset: 0; margin: 0; display: block; pointer-events: none; }
 .play-3d #seats .seat { position: static; translate: none; display: block; padding: 0; margin: 0; min-width: 0; border: 0; background: none; box-shadow: none; }
-.play-3d #seats .plate { position: absolute; z-index: 2; left: var(--px); top: var(--py); translate: -50% -50%; width: max-content; max-width: 220px; padding: 5px 18px 5px 6px; gap: 9px; border-radius: 40px; background: linear-gradient(#18213A, #070B16); border: 1px solid #56658A; box-shadow: 0 8px 20px rgb(0 0 0 / .5); transition: border-color .3s, box-shadow .3s; }
+.play-3d #seats .plate { position: absolute; z-index: 2; left: var(--px); top: var(--py); translate: -50% -50%; width: max-content; max-width: 320px; padding: 5px 18px 5px 6px; gap: 9px; border-radius: 40px; background: linear-gradient(#18213A, #070B16); border: 1px solid #56658A; box-shadow: 0 8px 20px rgb(0 0 0 / .5); transition: border-color .3s, box-shadow .3s; }
 .play-3d #seats .seat.me .plate { border-color: var(--gold-dim); max-width: 340px; }
 .play-3d #seats .seat.turn .plate { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 34px rgb(242 193 78 / .6); }
 .play-3d #seats .seat.won .plate { border-color: var(--gold); }
@@ -964,6 +964,8 @@ body:not(.play-3d) .tipsy .table { animation: sway 7s ease-in-out infinite; }
 .play-3d .tight #seats .seat:not(.me) .plate { padding: 4px 13px 4px 4px; max-width: 140px; }
 .play-3d .tight #seats .seat:not(.me) .plate .avatar { --size: 30px; }
 .play-3d .tight #seats .seat:not(.me) :is(.plate .money, .tag) { display: none; }
+/* Med mindre plats visar de andras skyltar bara siffrorna, så att insatsen alltid ryms */
+@media (max-width: 1399.9px) { .play-3d #seats .seat:not(.me) .plate .lbl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 /* Panelen behåller sin höjd, annars hoppar kameran varje gång knapparna byts */
 @media (max-width: 899.9px), (max-height: 539.9px) { .play-3d .dock { min-height: calc(190px + env(safe-area-inset-bottom)); } }
 @media (min-width: 640px) { .play-3d .score { left: 20px; top: 14px; translate: none; } }

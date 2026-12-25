@@ -459,7 +459,7 @@ function findUi() {
   dealerUi = { banner: document.getElementById('banner'), value: document.getElementById('dealerValue'), who: document.querySelector('.dealer-who') };
   // Måtten läses bara när något har ändrats, inte i varje bild
   const size = (n) => ({ n, w: n.offsetWidth, h: n.offsetHeight });
-  for (const u of ui.values()) u.tags = u.hands.map(size);
+  for (const u of ui.values()) { u.tags = u.hands.map(size); u.half = u.plate.offsetWidth / 2 + 8; }
   dealerUi.tag = size(dealerUi.value);
 }
 // Summorna knuffar isär varandra åt det håll där det är kortast väg, så att ingen skymmer en annan
@@ -494,7 +494,7 @@ function placeUi() {
     const u = ui.get(p.id);
     if (!u) continue;
     u.n.classList.toggle('pinned', phone && p.id === st.you);
-    put(u.plate, at(p.seat, phone ? 0.2 : 0.16 + Math.max(0, Math.abs(p.seat - 3.5) - 1.5) * 0.44, 0, 1), phone ? (p.id === st.you ? 106 : 0) : bounds.width < 1000 && p.id !== st.you ? 70 : 104, phone ? bounds.height - 72 : 1e4);
+    put(u.plate, at(p.seat, phone ? 0.2 : 0.16 + Math.max(0, Math.abs(p.seat - 3.5) - 1.5) * 0.44, 0, 1), phone ? (p.id === st.you ? 106 : 0) : u.half, phone ? bounds.height - 72 : 1e4);
     put(u.spot, at(p.seat, BOX.main)); put(u.pp, at(p.seat, BOX.main, BOX.side)); put(u.p3, at(p.seat, BOX.main, -BOX.side));
     put(u.res, at(p.seat, BOX.cards - 0.16), 70);
     u.tags.forEach((g, k) => { [g.x, g.y] = screen(at(p.seat, BOX.cards + 0.16, handSide(p, k))); tags.push(g); });
@@ -657,7 +657,7 @@ window.Play = {
     if (!world.visible) { world.visible = true; first = true; st = null; }
     window.Lounge.play();
     window.Lounge.frame({ left: bounds.left, top: bounds.top, width: bounds.width, height: bounds.height });
-    if (st) placeUi();
+    if (st) { findUi(); placeUi(); }
   },
   close() {
     world.visible = false;
