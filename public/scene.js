@@ -445,7 +445,8 @@ function place(t) {
   roll = 0;
   chandelier.visible = view === 'home' && !(flight && t - flight.start > flight.ms * 0.55);
   if (flight) {
-    const k = Math.min(1, (t - flight.start) / flight.ms);
+    // Bildens tidsstämpel kan vara lite äldre än starten, därför aldrig under 0
+    const k = Math.max(0, Math.min(1, (t - flight.start) / flight.ms));
     const e = k * k * k * (k * (6 * k - 15) + 10);
     flight.path.getPoint(e, now.pos);
     flight.looks.getPoint(e, now.look);
