@@ -20,6 +20,9 @@ const at = (i, d, side = 0, y = TOP) => seatAt(i, d, side, y);
 const world = new T.Group();
 world.visible = false;
 scene.add(world);
+// Kort, marker och glas. De ligger för sig, så att bordet alltid kan dukas av helt på en gång
+const loose = new T.Group();
+world.add(loose);
 
 // ---------- rörelser ----------
 const moves = new Set();
@@ -82,6 +85,12 @@ function face(c) {
   }
   return faces.get(name);
 }
+// Förlorade kort tonas ner när rundan är avgjord
+const dull = new Map();
+function shadeOf(m) {
+  if (!dull.has(m)) { const d = m.clone(); d.color.multiplyScalar(0.5); dull.set(m, d); }
+  return dull.get(m);
+}
 const backMap = paint(300, 420, (g) => { g.fillStyle = '#0F2352'; g.fillRect(0, 0, 300, 420); });
 const backMat = paper(backMap);
 function setBack(url) {
@@ -119,12 +128,12 @@ function syncCards(list, quick) {
   for (const [id, c] of cards) {
     if (ids.has(id)) continue;
     cards.delete(id);
-    const drop = () => world.remove(c.g);
+    const drop = () => loose.remove(c.g);
     if (quick) drop();
     else send(c, { p: TRASH.clone(), turn: 0.2, flip: Math.PI }, 620, { delay: gone++ * 35, lift: 0.1, done: drop });
   }
   let fresh = 0;
-  for (const { card, p, turn, size } of list) {
+  for (const { card, p, turn, size, lost } of list) {
     let c = cards.get(card.id);
     const flip = card.hidden ? Math.PI : 0;
     const isNew = !c;
@@ -132,12 +141,12 @@ function syncCards(list, quick) {
       const g = new T.Group();
       const front = mesh(cardGeo.front, blank, 0, 0, 0, g);
       mesh(cardGeo.back, backMat, 0, 0, 0, g);
-      world.add(g);
+      loose.add(g);
       c = { g, front, to: null };
       cards.set(card.id, c);
       pose(c, SHOE, -0.5, Math.PI);
     }
-    if (!card.hidden) c.front.material = face(card);
+    if (!card.hidden) c.front.material = lost ? shadeOf(face(card)) : face(card);
     c.g.scale.setScalar(size);
     const to = { p, turn, flip };
     if (c.to && c.to.p.distanceTo(p) < 0.001 && Math.abs(c.to.turn - turn) < 0.001 && c.to.flip === flip) continue;
@@ -174,10 +183,10 @@ function slide(g, from, to, ms, opts = {}) {
 function setPile(name, amount, p, from, min, quick) {
   const old = piles.get(name);
   if (old && old.amount === amount && old.p.distanceTo(p) < 0.001) return;
-  if (old) world.remove(old.g);
+  if (old) loose.remove(old.g);
   if (!amount) { piles.delete(name); return; }
   const g = pileOf(amount, min);
-  world.add(g);
+  loose.add(g);
   piles.set(name, { g, amount, p });
   if (quick || (old && old.amount >= amount && old.p.distanceTo(p) < 0.001)) g.position.copy(p);
   else if (old && old.amount < amount) { // fler marker: bara den översta faller ner
@@ -192,16 +201,16 @@ function settlePile(name, home, net, min) {
   if (!pile) return;
   piles.delete(name);
   const { g, p } = pile;
-  const away = () => world.remove(g);
+  const away = () => loose.remove(g);
   if (net < 0) return slide(g, p, TRAY, 620, { delay: 900, done: away });
   if (net > 0) {
     const win = pileOf(net, min);
     win.visible = false;
-    world.add(win);
+    loose.add(win);
     const next = p.clone().add(V(0.1, 0, 0));
     move(1, () => { win.visible = true; }, { delay: 1000 });
     slide(win, TRAY, next, 620, { delay: 1000 });
-    move(560, (k) => { win.position.lerpVectors(next, home, ease(k)); }, { delay: 2300, done: () => world.remove(win) });
+    move(560, (k) => { win.position.lerpVectors(next, home, ease(k)); }, { delay: 2300, done: () => loose.remove(win) });
   }
   slide(g, p, home, 560, { delay: net > 0 ? 2300 : 1500, lift: 0.03, done: away });
 }
@@ -274,12 +283,11 @@ function setGlass(p, quick) {
   const name = p.glass ? `${p.glass}${p.drinks}` : null;
   const old = glasses.get(p.id);
   if ((old?.name || null) === name) return;
-  if (old) { world.remove(old.g); glasses.delete(p.id); }
+  if (old) { loose.remove(old.g); glasses.delete(p.id); }
   if (!name || !GLASS[p.glass]) return;
   const g = new T.Group();
   g.add(...GLASS[p.glass]());
-  
-  world.add(g);
+  loose.add(g);
   glasses.set(p.id, { g, name });
   const to = at(p.seat, -0.12, -0.27);
   if (quick) g.position.copy(to);
@@ -448,15 +456,40 @@ function findUi() {
     const n = document.querySelector(`#seats [data-seat="${CSS.escape(p.id)}"]`);
     if (n) ui.set(p.id, { n, plate: n.querySelector('.plate'), spot: n.querySelector('.spot'), pp: n.querySelector('.pp'), p3: n.querySelector('.p3'), res: n.querySelector('.side-res'), hands: [...n.querySelectorAll('.hand')] });
   }
-  dealerUi = { value: document.getElementById('dealerValue'), who: document.querySelector('.dealer-who') };
+  dealerUi = { banner: document.getElementById('banner'), value: document.getElementById('dealerValue'), who: document.querySelector('.dealer-who') };
+  // Måtten läses bara när något har ändrats, inte i varje bild
+  const size = (n) => ({ n, w: n.offsetWidth, h: n.offsetHeight });
+  for (const u of ui.values()) u.tags = u.hands.map(size);
+  dealerUi.tag = size(dealerUi.value);
 }
-const handSide = (p, k) => (p.hands.length > 1 ? (k - (p.hands.length - 1) / 2) * 0.34 : 0);
+// Summorna knuffar isär varandra åt det håll där det är kortast väg, så att ingen skymmer en annan
+function spread(tags) {
+  for (let round = 0; round < 12; round++) {
+    let calmNow = true;
+    for (let i = 0; i < tags.length; i++) for (let j = i + 1; j < tags.length; j++) {
+      const a = tags[i]; const b = tags[j];
+      const dx = (a.w + b.w) / 2 + 3 - Math.abs(a.x - b.x);
+      const dy = (a.h + b.h) / 2 + 3 - Math.abs(a.y - b.y);
+      if (dx <= 0.5 || dy <= 0.5) continue;
+      calmNow = false;
+      const axis = dx < dy ? 'x' : 'y';
+      const way = (a[axis] <= b[axis] ? 1 : -1) * Math.min(dx, dy);
+      const share = a.fixed ? 0 : b.fixed ? 1 : 0.5;
+      a[axis] -= way * share;
+      b[axis] += way * (1 - share);
+    }
+    if (calmNow) break;
+  }
+}
+// Delade händer ligger bredvid varandra i två smala kolumner, så att de ryms framför den egna platsen
+const handSide = (p, k) => (p.hands.length > 1 ? (k - 0.5) * (small(bounds) ? 0.23 : 0.2) : 0);
 function placeUi() {
   if (!bounds || !st) return;
   const phone = small(bounds);
   const [ax] = screen(DEALT); const [bx] = screen(DEALT.clone().add(V(Math.cos(eye.yaw), 0, -Math.sin(eye.yaw))));
   const meter = Math.hypot(bx - ax);
   felt.style.setProperty('--m', `${meter.toFixed(1)}px`);
+  const tags = [];
   for (const p of st.players) {
     const u = ui.get(p.id);
     if (!u) continue;
@@ -464,16 +497,62 @@ function placeUi() {
     put(u.plate, at(p.seat, phone ? 0.2 : 0.16 + Math.max(0, Math.abs(p.seat - 3.5) - 1.5) * 0.44, 0, 1), phone ? (p.id === st.you ? 106 : 0) : bounds.width < 1000 && p.id !== st.you ? 70 : 104, phone ? bounds.height - 72 : 1e4);
     put(u.spot, at(p.seat, BOX.main)); put(u.pp, at(p.seat, BOX.main, BOX.side)); put(u.p3, at(p.seat, BOX.main, -BOX.side));
     put(u.res, at(p.seat, BOX.cards - 0.16), 70);
-    u.hands.forEach((h, k) => put(h, at(p.seat, BOX.cards + 0.16, handSide(p, k))));
+    u.tags.forEach((g, k) => { [g.x, g.y] = screen(at(p.seat, BOX.cards + 0.16, handSide(p, k))); tags.push(g); });
   }
   const n = st.dealer.cards.length;
   const right = V(Math.cos(eye.yaw), 0, -Math.sin(eye.yaw));
-  put(dealerUi.value, DEALT.clone().addScaledVector(right, (n * dealerStep(n)) / 2 + (phone ? 0.13 : 0.17)));
+  const total = DEALT.clone().addScaledVector(right, (n * dealerStep(n)) / 2 + (phone ? 0.13 : 0.17));
+  put(dealerUi.value, total);
+  put(dealerUi.banner, TRAY); // resultatet ligger över markerna, så att alla kort syns
+  if (dealerUi.tag.w) {
+    const [x, y] = screen(total);
+    tags.push(Object.assign(dealerUi.tag, { x: x + dealerUi.tag.w / 2, y, fixed: true }));
+  }
+  spread(tags);
+  for (const g of tags) {
+    if (g.fixed) continue;
+    g.n.style.setProperty('--px', `${g.x.toFixed(1)}px`);
+    g.n.style.setProperty('--py', `${g.y.toFixed(1)}px`);
+  }
   // På mobilen ligger repliken som en undertext över västen
   if (phone) put(dealerUi.who, V(DEALER.x, 1.13, DEALER.z), 150, 1e4, 100);
   else put(dealerUi.who, V(DEALER.x, 1.72, DEALER.z).addScaledVector(right, 0.36));
 }
 const dealerStep = (n) => (n > 4 ? 0.13 : n > 2 ? 0.17 : 0.225);
+
+// Avbryter alla rörelser och tar bort allt löst, även kort som var på väg bort
+function wipe() {
+  moves.clear();
+  loose.clear();
+  if (crowd.bulb) crowd.bulb.material.opacity = 0;
+  cards.clear(); piles.clear(); glasses.clear();
+}
+
+// ---------- vinnande händer ----------
+const glowGeo = new T.PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
+function shineOn(p, turn, natural) {
+  const g = new T.Mesh(glowGeo, new T.MeshBasicMaterial({ map: halo, color: natural ? '#FFE08A' : '#F2B84A', transparent: true, opacity: 0, blending: T.AdditiveBlending, depthWrite: false }));
+  g.position.copy(p).setY(TOP + 0.002);
+  g.rotation.y = turn;
+  g.scale.set(0.72, 1, 0.74);
+  g.renderOrder = 2;
+  loose.add(g);
+  move(3600, (k) => { g.material.opacity = Math.min(1, k * 7, (1 - k) * 4) * (0.85 + Math.sin(k * 26) * 0.15); }, { delay: 900, done: () => { loose.remove(g); g.material.dispose(); } });
+}
+// Med ess eller tio uppe kikar dealern på det dolda kortet innan någon får spela
+function peek() {
+  const hole = st.dealer.cards[1];
+  const c = hole?.hidden && cards.get(hole.id);
+  if (!c?.to || !['A', '10', 'J', 'Q', 'K'].includes(st.dealer.cards[0].rank)) return;
+  const { p, turn, flip } = c.to;
+  c.move && moves.delete(c.move);
+  c.move = move(1300, (k) => {
+    const lift = Math.min(1, Math.sin(k * Math.PI) * 1.5);
+    pose(c, p, turn, flip);
+    c.g.position.y += lift * 0.05;
+    c.g.rotation.x = lift * 0.42;
+  });
+}
 
 // ---------- tillståndet ----------
 function update(next, bets) {
@@ -481,6 +560,7 @@ function update(next, bets) {
   st = next;
   me = st.players.find((p) => p.id === st.you);
   if (!world.visible) return;
+  if (!prev) wipe();
   const quick = !prev || document.hidden;
   if (st.tournament?.final) buildCrowd();
   setDealer(st.dealer);
@@ -499,9 +579,12 @@ function update(next, bets) {
     const split = p.hands.length > 1;
     p.hands.forEach((h, k) => {
       const c = h.cards.length;
-      const step = split ? (c > 3 ? 0.038 : 0.06) : c > 4 ? 0.055 : c > 2 ? 0.078 : 0.1;
+      const step = c > 5 ? 0.042 : c > 4 ? 0.055 : c > 2 ? 0.078 : 0.1;
+      const down = Math.min(0.07, 0.2 / Math.max(1, c - 1)); // delad hand: nästa kort läggs närmare spelaren, så att alla siffror syns
       const base = at(p.seat, BOX.cards, handSide(p, k));
-      h.cards.forEach((card, j) => list.push({ card, turn, size: split ? 0.8 : size, p: base.clone().addScaledVector(right, (j - (c - 1) / 2) * step).addScaledVector(up, j * 0.012).setY(TOP + j * 0.0025) }));
+      const lost = st.phase === 'results' && h.result?.net < 0;
+      h.cards.forEach((card, j) => list.push({ card, lost, turn, size: split ? 0.8 : size, p: (split ? base.clone().addScaledVector(up, (c - 1 - j) * down) : base.clone().addScaledVector(right, (j - (c - 1) / 2) * step).addScaledVector(up, j * 0.012)).setY(TOP + j * 0.0025) }));
+      if (prev && prev.phase !== 'results' && st.phase === 'results' && h.result?.net > 0) shineOn(base, turn, h.result.outcome === 'blackjack');
     });
     const mine = p.id === st.you && bets;
     const from = at(p.seat, 0.05);
@@ -510,8 +593,8 @@ function update(next, bets) {
       p.hands.forEach((h, k) => settlePile(`${p.id}m${k}`, from, h.result?.net || 0, min));
     } else if (!settling) {
       const main0 = mine ? bets.main : p.hands.length ? p.hands[0].bet : p.bet;
-      setPile(`${p.id}m0`, main0, at(p.seat, BOX.main, split ? -0.09 : 0), from, min, quick);
-      setPile(`${p.id}m1`, split ? p.hands[1].bet : 0, at(p.seat, BOX.main, 0.09), from, min, quick);
+      setPile(`${p.id}m0`, main0, at(p.seat, BOX.main, split ? handSide(p, 0) : 0), from, min, quick);
+      setPile(`${p.id}m1`, split ? p.hands[1].bet : 0, at(p.seat, BOX.main, split ? handSide(p, 1) : 0), from, min, quick);
     }
     for (const [type, side] of [['pairs', BOX.side], ['plus3', -BOX.side]]) {
       const name = `${p.id}${type}`;
@@ -522,12 +605,13 @@ function update(next, bets) {
     setGlass(p, quick);
   }
   const here = new Set(st.players.filter((p) => p.playing && !p.eliminated && p.id !== st.bankId).map((p) => p.id));
-  for (const [name, pile] of piles) if (![...here].some((id) => name.startsWith(id))) { world.remove(pile.g); piles.delete(name); }
-  for (const [id, x] of glasses) if (!here.has(id)) { world.remove(x.g); glasses.delete(id); }
+  for (const [name, pile] of piles) if (![...here].some((id) => name.startsWith(id))) { loose.remove(pile.g); piles.delete(name); }
+  for (const [id, x] of glasses) if (!here.has(id)) { loose.remove(x.g); glasses.delete(id); }
   syncCards(list, quick);
+  if (!quick && st.phase === 'playing' && ['dealing', 'side'].includes(prev.phase)) peek();
 
   const active = st.phase === 'playing' ? st.players.find((p) => p.id === st.turn.playerId) : null;
-  poolTo = active ? at(active.seat, -0.48, 0, TOP + 0.004) : st.phase === 'dealer' ? DEALT.clone().setY(TOP + 0.004) : null;
+  poolTo = active ? at(active.seat, -0.48, handSide(active, st.turn.handIndex), TOP + 0.004) : st.phase === 'dealer' ? DEALT.clone().setY(TOP + 0.004) : null;
   dealer.reach = active ? at(active.seat, -0.4).x * 0.8 : 0;
   crowd.want = { dealing: 0.35, playing: 0.55, dealer: 1, results: 1, stage: 0.7 }[st.phase] || 0.2;
   tipsyTo = Math.min(1, (me?.tipsy || 0) / 6);
@@ -580,11 +664,7 @@ window.Play = {
     crowd.g.visible = false;
     ghost.hidden = true;
     st = null;
-    moves.clear();
-    for (const c of cards.values()) world.remove(c.g);
-    for (const p of piles.values()) world.remove(p.g);
-    for (const x of glasses.values()) world.remove(x.g);
-    cards.clear(); piles.clear(); glasses.clear();
+    wipe();
     main.chairs.forEach((c) => { c.visible = true; });
     dim = 0;
     sky.intensity = mood.sky; key.intensity = mood.key; lamps.forEach((l, i) => { l.intensity = mood.lamps[i]; });

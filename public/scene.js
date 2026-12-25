@@ -268,10 +268,11 @@ function drawFelt(g, level) {
     g.lineWidth = 3; ring(BOX.side, 0.07, 'PP', 34); ring(-BOX.side, 0.07, '21+3', 26);
   }
   g.textBaseline = 'alphabetic'; g.textAlign = 'center';
-  g.font = '700 58px Sora, sans-serif'; g.fillStyle = '#FFDF8F';
-  g.fillText('BLACKJACK PAYS 3 TO 2', ...at(0, 0.09));
-  g.font = '600 29px Sora, sans-serif'; g.fillStyle = '#fff';
-  g.fillText('DEALER DRAWS TO 16 AND STANDS ON 17', ...at(0, 0.165));
+  // Texten ryms mellan dealerns och spelarnas kort, så att den aldrig skyms
+  g.font = '700 40px Sora, sans-serif'; g.fillStyle = '#FFDF8F';
+  g.fillText('BLACKJACK PAYS 3 TO 2', ...at(0, 0.075));
+  g.font = '600 24px Sora, sans-serif'; g.fillStyle = '#fff';
+  g.fillText('DEALER DRAWS TO 16 AND STANDS ON 17', ...at(0, 0.125));
 }
 let feltCanvas;
 const feltMap = paint(2048, 1024, (g) => { feltCanvas = g; drawFelt(g, 0); });

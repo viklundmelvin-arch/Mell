@@ -1444,10 +1444,10 @@ function drawSeats() {
       const info = [el('span', 'value', valueText(h))];
       if (h.result) {
         const label = { blackjack: 'Blackjack ', bust: 'Bust ', push: 'Push ', win: 'Win ', lose: 'Lose ' }[h.result.outcome];
-        info.push(el('span', `res ${h.result.net > 0 ? 'plus' : h.result.net < 0 ? 'minus' : ''}`, label + signed(h.result.net)));
+        info.push(el('span', `res ${h.result.net > 0 ? 'plus' : h.result.net < 0 ? 'minus' : ''}`, p.hands.length > 1 && in3d() ? `${h.result.net > 0 ? '+' : h.result.net < 0 ? '−' : '±'}${tiny(Math.abs(h.result.net))}` : label + signed(h.result.net)));
       } else if (h.blackjack) info.push(el('span', '', 'Blackjack'));
       else if (h.value > 21) info.push(el('span', '', 'Bust'));
-      else if (h.doubled) info.push(el('span', '', 'Doubled'));
+      else if (h.doubled) info.push(el('span', '', p.hands.length > 1 && in3d() ? '×2' : 'Doubled'));
       if (!n.dataset.bet || n.dataset.bet !== String(h.bet)) {
         n.dataset.bet = h.bet;
         n.querySelector('.stack')?.remove();

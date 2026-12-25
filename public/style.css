@@ -704,6 +704,12 @@ button.spot:enabled, button.side:enabled { cursor: pointer; pointer-events: auto
   .board #board li.first::before { background: linear-gradient(90deg, rgb(242 193 78 / .06), rgb(242 193 78 / .26)); }
   .board li > * { position: relative; }
   .board .avatar { --size: 32px; }
+  /* Många spelare: tätare rader, och chatten behåller alltid sin plats */
+  .board #board { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; }
+  .board #board li { flex: none; }
+  .board #board:has(li:nth-child(5)) { gap: 4px; }
+  .board #board:has(li:nth-child(5)) li { padding-block: 4px; row-gap: 0; }
+  .board .chat.docked { flex: 1 0 158px; }
   .dots { display: flex; width: 100%; padding-left: 58px; min-height: 7px; }
   .dots:empty { display: none; }
   .board li .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; }
@@ -924,7 +930,7 @@ body:not(.play-3d) .tipsy .table { animation: sway 7s ease-in-out infinite; }
 .play-3d .seats { position: absolute; inset: 0; margin: 0; display: block; pointer-events: none; }
 .play-3d #seats .seat { position: static; translate: none; display: block; padding: 0; margin: 0; min-width: 0; border: 0; background: none; box-shadow: none; }
 .play-3d #seats .plate { position: absolute; z-index: 2; left: var(--px); top: var(--py); translate: -50% -50%; width: max-content; max-width: 220px; padding: 5px 18px 5px 6px; gap: 9px; border-radius: 40px; background: linear-gradient(#18213A, #070B16); border: 1px solid #56658A; box-shadow: 0 8px 20px rgb(0 0 0 / .5); transition: border-color .3s, box-shadow .3s; }
-.play-3d #seats .seat.me .plate { border-color: var(--gold-dim); }
+.play-3d #seats .seat.me .plate { border-color: var(--gold-dim); max-width: 340px; }
 .play-3d #seats .seat.turn .plate { border-color: var(--gold); box-shadow: 0 0 0 1px var(--gold), 0 0 34px rgb(242 193 78 / .6); }
 .play-3d #seats .seat.won .plate { border-color: var(--gold); }
 .play-3d #seats .seat .plate .avatar { --size: 40px; }
@@ -941,7 +947,14 @@ body:not(.play-3d) .tipsy .table { animation: sway 7s ease-in-out infinite; }
 .play-3d #seats .amt { bottom: -12px; }
 .play-3d #seats .side-res { position: absolute; z-index: 4; left: var(--px); top: var(--py); translate: -50% -50%; align-items: center; }
 .play-3d #seats .hand { position: absolute; z-index: 2; left: var(--px); top: var(--py); translate: -50% -50%; display: block; outline: 0; }
-.play-3d #seats .hand-info { flex-wrap: nowrap; white-space: nowrap; font-size: 14px; min-height: 0; justify-content: center; }
+.play-3d #seats .hand-info { flex-flow: column nowrap; align-items: center; gap: 2px; white-space: nowrap; font-size: 14px; min-height: 0; justify-content: center; }
+.play-3d .banner { position: absolute; left: var(--px); top: var(--py); bottom: auto; translate: -50% -100%; display: flex; align-items: baseline; gap: 12px; padding: 8px 22px 9px; border-radius: 16px; }
+.play-3d .banner[hidden] { display: none; }
+.play-3d .banner b, .play-3d .banner.bj b { font-size: clamp(19px, 3.2vh, 26px); }
+.play-3d .banner span { font-size: clamp(21px, 3.8vh, 30px); }
+.play-3d .banner.even span { font-size: 15px; }
+.play-3d #seats .split .hand-info > * { padding: 3px 7px; font-size: 13px; }
+.play-3d #seats .split .hand .value { padding: 4px 7px; font-size: clamp(17px, 2.3vh, 22px); }
 .play-3d #seats .hand .value { font-size: clamp(18px, 2.6vh, 26px); padding: 5px 9px; }
 .play-3d #seats .hand.now .value { border-color: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 0 18px var(--gold); }
 .play-3d #seats .hand.good .value { border-color: var(--gold); color: var(--gold); }
@@ -961,7 +974,7 @@ body:not(.play-3d) .tipsy .table { animation: sway 7s ease-in-out infinite; }
   .play-3d #seats .seat .nm { font-size: 13px; }
   .play-3d #seats .seat:not(.me) .plate .money { display: none; }
   .play-3d #seats .seat .tag { display: none; }
-  .play-3d #seats .seat.me .plate { max-width: 220px; }
+  .play-3d #seats .seat.me .plate { max-width: calc(100% - 20px); }
   .play-3d #seats .plate .money { font-size: 13px; }
   .play-3d #seats .seat.me.pinned .plate { z-index: 3; left: 50%; top: calc(100% - 28px); }
   .play-3d .dealer-who { max-width: 290px; translate: -50% -50%; }
@@ -970,7 +983,7 @@ body:not(.play-3d) .tipsy .table { animation: sway 7s ease-in-out infinite; }
   .play-3d .dealer-text .money { display: none; }
   .play-3d .speech { font-size: 15px; }
   .play-3d #seats .hand-info { font-size: 13px; }
-  .play-3d .banner { position: absolute; bottom: auto; top: 46%; translate: -50% -50%; }
+  .play-3d .banner { translate: -50% -60%; }
   .final .board { display: none; }
   .score { gap: 2px 8px; padding: 6px 10px; }
   .score .avatar { --size: 24px; } .score strong { font-size: 24px; } .score .who b { max-width: 78px; font-size: 13px; }
