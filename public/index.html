@@ -142,7 +142,6 @@
       <h1 id="roundInfo"></h1>
       <span class="room-code"><span>Room </span><b id="gameCode"></b></span>
       <button class="btn quiet sound chat-btn" type="button" aria-label="Open chat">💬<i hidden></i></button>
-      <button id="barBtn" class="btn quiet sound" type="button" aria-label="Order a drink">🍸</button>
       <button id="sound" class="btn quiet sound" type="button"></button>
       <button id="settingsBtn" class="btn quiet sound" type="button" aria-label="Settings">⚙️</button>
       <button class="btn quiet leave" type="button" aria-label="Leave"><span>Leave</span></button>
@@ -150,6 +149,7 @@
     <aside class="board" aria-label="Leaderboard"><h2>Leaderboard</h2><ol id="board"></ol></aside>
     <section class="table" aria-label="Table"><div class="felt">
       <div class="crest" aria-hidden="true"></div>
+      <div class="bar-spot"><button id="barBtn" type="button"><span aria-hidden="true">🍸</span> Drinks</button><p id="barHint" role="status" hidden></p></div>
       <div id="beam" class="beam" aria-hidden="true"></div>
       <div id="shoe" class="shoe" aria-hidden="true"></div>
       <div id="dealer" class="dealer">
@@ -297,7 +297,8 @@
 
   <dialog id="barBox" class="dialog bar-box" aria-labelledby="barTitle">
     <h2 tabindex="-1" autofocus id="barTitle">The bar</h2>
-    <p id="barNote"></p>
+    <p class="bar-how">Pick a drink and it is served at your seat. You pay with your chips.</p>
+    <p id="barNote" class="bar-note"></p>
     <div class="buzz"><span>How you feel</span><b id="buzzText"></b><i aria-hidden="true"><u id="buzzBar"></u></i></div>
     <ul id="drinks" class="drinks"></ul>
     <form method="dialog"><button class="btn wide">Back to the table</button></form>
@@ -328,7 +329,7 @@
     <h3>New to the game?</h3>
     <p>Turn on best move tips under ⚙️ at the table. The move with the best odds is then marked on your turn.</p>
     <h3>The bar</h3>
-    <p>Tap 🍸 to order. Drinks cost chips and make the room sway. It wears off after a few rounds, and water or an espresso helps.</p>
+    <p>Tap <b>Drinks</b> at the table, any time during a round, and pick one. It is paid with your chips and served at your seat. Strong drinks make the room sway. It wears off after a few rounds, and water or an espresso helps.</p>
     <form method="dialog"><button class="btn primary wide">Got it</button></form>
   </dialog>
 
@@ -345,6 +346,7 @@
   <script src="fx.js"></script>
   <script src="app.js"></script>
   <script type="module" src="scene.js"></script>
+  <script type="module" src="rooms.js"></script>
   <script type="module" src="play.js"></script>
 </body>
 </html>

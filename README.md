@@ -26,9 +26,11 @@ You walk into a 3D bar and fly to your table, then tap a chair to choose where y
 
 **The table is 3D while you play.** Cards fly from the shoe, chips move between you and the dealer, and the camera leans in when it is time to bet. Slow device? Turn it off under ⚙️ and play on the flat table.
 
-**The dealer talks:** "Place your bets", "Box number 4: 14. Hit or stand?", "Too many". The box number is your seat. It uses the voices built into the browser, so it is free and nothing is sent anywhere. A browser without an English voice only shows the text.
+**The dealer talks:** "Place your bets", "Box number 4: 14. Hit or stand?", "Too many". The box number is your seat. Four recorded voices (made once with [ElevenLabs](https://elevenlabs.io)) are shared by the ten house dealers, and the mouth follows the sound. They are ordinary sound files in the game, so playing costs nothing and nothing is sent anywhere. Player names are shown but not spoken.
 
-**The bar:** tap 🍸 to buy a drink with your chips. Each one makes the room sway more, up to double vision. It wears off after a few rounds, and water (free) or an espresso helps. You can never drink up your last bet, and drinks do not count as a lost hand, but they do lower your total. In the final everything is on the house. The sway can be turned off under ⚙️, and it is always off for people who have asked their device for less motion.
+**Every high stake has its own room.** Casual and Regular are played in the bar. High roller is a private library with open fires, VIP a penthouse high above the city, and Legend a gold vault behind a round steel door. Each has its own way in, and a tournament moves to a new room as the stakes go up.
+
+**The bar:** tap **Drinks** at the top left of the table during a round, pick a drink and it is served at your seat. You pay with your chips. Each one makes the room sway more, up to double vision. It wears off after a few rounds, and water (free) or an espresso helps. You can never drink up your last bet, and drinks do not count as a lost hand, but they do lower your total. In the final everything is on the house. The sway can be turned off under ⚙️, and it is always off for people who have asked their device for less motion.
 
 **The final** has a dark room, a crowd that roars, gasps and cheers with the cards, and a heartbeat that speeds up when the dealer draws.
 
@@ -96,6 +98,7 @@ npm test
 - `game/bar.js` – the drinks, what they cost and how strong they are
 - `game/bots.js` – the bots
 - `server.js` – web server, Socket.IO and chat
-- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `strategy.js` knows the best move, `career.js` keeps levels, trophies and the pass, `scene.js` builds the 3D bar with [Three.js](https://threejs.org), `play.js` the game on the 3D table, `voice.js` the dealer's voice, `arena.js` the crowd in the final, `portrait.js` draws the house dealers, `music.js` plays the jazz trio, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
-- `public/ljud/` – recorded card and chip sounds from [Kenney](https://kenney.nl) (Casino Audio, CC0)
+- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `strategy.js` knows the best move, `career.js` keeps levels, trophies and the pass, `scene.js` builds the 3D bar with [Three.js](https://threejs.org), `rooms.js` the private rooms, `play.js` the game on the 3D table, `dealer.js` makes the dealer portraits blink and talk, `voice.js` the dealer's voice, `arena.js` the crowd in the final, `portrait.js` draws the house dealers, `music.js` plays the jazz trio, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
+- `public/ljud/` – recorded card and chip sounds from [Kenney](https://kenney.nl) (Casino Audio, CC0). `rost/` has the dealer voices and `rum/` the bar, the crowd and the vault door, made with ElevenLabs
+- `public/dealers/` and `public/stad.webp` – the dealers and the skyline, made with ElevenLabs. The dealers are not real people
 - `test/` – automated tests

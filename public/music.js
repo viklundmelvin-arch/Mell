@@ -1,6 +1,6 @@
 'use strict';
-// En liten jazztrio som spelar live i webbläsaren: elpiano, kontrabas och vispar, plus sorlet i baren.
-// Inget är inspelat, så låten blir aldrig exakt likadan två gånger.
+// En liten jazztrio som spelar live i webbläsaren: elpiano, kontrabas och vispar. Låten blir aldrig exakt likadan två gånger.
+// Bakom den hörs ett inspelat, dämpat sorl från baren.
 const Music = (() => {
   const KEY = 'blackjack-musik';
   let on = true;
@@ -38,19 +38,10 @@ const Music = (() => {
     noise = ctx.createBuffer(1, ctx.sampleRate * 3, ctx.sampleRate);
     const n = noise.getChannelData(0);
     for (let i = 0; i < n.length; i++) n[i] = Math.random() * 2 - 1;
-    // Sorl: brus i röstens register som andas i tre olika takter
     crowd = ctx.createGain();
-    crowd.gain.value = 0.05;
+    crowd.gain.value = 0.34;
     crowd.connect(bus);
-    for (const [f, rate] of [[320, 0.31], [560, 0.47], [980, 0.73]]) {
-      const s = ctx.createBufferSource(); s.buffer = noise; s.loop = true; s.playbackRate.value = 0.6;
-      const b = ctx.createBiquadFilter(); b.type = 'bandpass'; b.frequency.value = f; b.Q.value = 1.6;
-      const g = ctx.createGain(); g.gain.value = 0.5;
-      const lfo = ctx.createOscillator(); lfo.frequency.value = rate * 2.4;
-      const depth = ctx.createGain(); depth.gain.value = 0.3;
-      lfo.connect(depth); depth.connect(g.gain); lfo.start();
-      s.connect(b); b.connect(g); g.connect(crowd); s.start();
-    }
+    Sound.loop('bar').then((b) => { const s = ctx.createBufferSource(); s.buffer = b; s.loop = true; s.connect(crowd); s.start(); }).catch(() => {});
   }
   function out(node, pan, wet) {
     let last = node;
@@ -105,9 +96,9 @@ const Music = (() => {
     const low = 36 + root;
     const walk = [low, low + VOICE[kind][0], low + 7, 36 + target + (chance(0.5) ? 1 : -1)][q];
     bass(t, walk > 48 ? walk - 12 : walk, 0.34 + Math.random() * 0.05);
-    brush(t, 3200, 0.035, BEAT * 0.85, 0.5);
-    if (q % 2) { brush(t, 7200, 0.05, 0.09); brush(t, 2100, 0.05, 0.13); }
-    if (q % 2 && chance(0.8)) brush(swing, 7600, 0.026, 0.07);
+    // Korta, mjuka tag med visparna. Inget långt svep, det låter som brus.
+    if (q % 2) brush(t, 2100, 0.05, 0.11);
+    if (q % 2 && chance(0.6)) brush(swing, 2600, 0.022, 0.06);
     if (q === 0 || (q === 2 && chance(0.35))) {
       const late = chance(0.3) ? BEAT * 0.64 : 0;
       VOICE[kind].forEach((n, i) => piano(t + late + i * 0.012, 48 + root + n - (root > 7 ? 12 : 0), 0.05 + Math.random() * 0.014, BEAT * (q ? 0.7 : 1.8)));

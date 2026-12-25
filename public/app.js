@@ -871,7 +871,7 @@ function lineFor(prev, s) {
       const thirsty = s.players.find((p) => p.drinks > (prev.players.find((x) => x.id === p.id)?.drinks ?? p.drinks));
       return thirsty ? (thirsty.glass === 'water' ? `Water for ${box(thirsty)}. Wise choice.` : `Cheers, ${box(thirsty)}!`) : null;
     }
-    if (t?.final) return t.replay ? 'That was a push. We play it again.' : names.some((p) => p.wins) ? (names.every((p) => p.wins) ? 'One hand each. The next one decides it all!' : `Match point for ${names.find((p) => p.wins).name}!`) : 'The final begins. No side bets, just the hand.';
+    if (t?.final) return t.replay ? 'That was a push. We play it again.' : names.some((p) => p.wins) ? (names.every((p) => p.wins) ? 'One hand each. The next one decides it all!' : `Match point! ${names.find((p) => p.wins).name} needs one more hand.`) : 'The final begins. No side bets, just the hand.';
     if (t?.tie) return 'Tied for last place. One more round.';
     if (s.dealer.isNew) return s.bankId ? 'New dealer this round. Place your bets.' : `Hello, I'm ${s.dealer.name}. Place your bets, please.`;
     if (s.reshuffled) return 'New shoe. Place your bets, please.';
@@ -914,7 +914,12 @@ function lineFor(prev, s) {
   if (s.phase === 'results' && changed) {
     const v = s.dealer.value;
     news.push(s.dealer.blackjack ? 'Blackjack for the dealer.' : v > 21 ? `${v}. The dealer is bust!` : prev?.phase === 'dealer' && prev.dealer.value === v ? `Dealer stands on ${v}.` : `Dealer has ${v}.`);
-    if (t?.final) { const w = names.find((p) => p.roundNet > 0); if (w) news.push(w.wins > 1 ? `${w.name} wins the final!` : `The hand goes to ${w.name}.`); }
+    if (t?.final) { const w = names.find((p) => p.roundNet > 0); if (w) news.push(w.wins > 1 ? `We have a champion! ${w.name} wins the final!` : `Well played! The hand goes to ${w.name}.`); }
+    else {
+      const you = s.players.find((p) => p.id === s.you);
+      if (you?.roundNet > 0 && v <= 21) news.push('Well played!');
+      else if (v <= 21 && names.some((p) => p.hands.length) && names.every((p) => p.id === s.bankId || p.roundNet < 0)) news.push('The house wins.');
+    }
   }
   return news.filter(Boolean).slice(-2).join(' ') || null;
 }
@@ -975,11 +980,12 @@ function drawBar() {
   if (!me) return;
   const pour = state.bar;
   $('barBtn').classList.toggle('muted', !pour);
+  hintBar(!!pour);
   $('game').style.setProperty('--tipsy', prefs.dizzy && !calm.matches ? me.tipsy / 6 : 0);
   $('game').classList.toggle('tipsy', prefs.dizzy && me.tipsy >= 1);
   if (!$('barBox').open) return;
   $('barNote').textContent = !pour ? (state.bankId === state.you ? 'The dealer drinks after the hand.' : 'The bar is closed right now.')
-    : state.tournament?.final ? 'It is the final. Everything is on the house.' : `Paid with your chips. You have ${num(me.balance)}.`;
+    : state.tournament?.final ? 'It is the final. Everything is on the house.' : `You have ${num(me.balance)} chips`;
   $('buzzText').textContent = FEELING[Math.min(6, Math.ceil(me.tipsy))];
   $('buzzBar').style.transform = `scaleX(${Math.min(1, me.tipsy / 6)})`;
   if (!pour) { $('drinks').querySelectorAll('button').forEach((b) => { b.disabled = true; }); return; }
@@ -987,9 +993,9 @@ function drawBar() {
     const li = el('li');
     const text = el('div', 'grow');
     text.append(el('b', '', d.name), el('small', '', d.kick < 0 ? (d.kick < -1 ? 'Clears your head fast' : 'Clears your head') : d.kick > 1 ? 'Strong' : 'Light'));
-    const b = el('button', `btn${d.cost ? '' : ' primary'}`, d.cost ? num(d.cost) : 'Free');
+    const b = el('button', `btn${d.cost ? '' : ' primary'}`, d.cost ? `Buy · ${tiny(d.cost)}` : 'Free');
     b.type = 'button';
-    b.setAttribute('aria-label', `Order ${d.name}, ${d.cost ? `${num(d.cost)} chips` : 'free'}`);
+    b.setAttribute('aria-label', d.cost ? `Buy ${d.name} for ${num(d.cost)} chips` : `Order ${d.name}, free`);
     const full = d.kick > 0 && me.tipsy + d.kick > pour.limit;
     const poor = d.cost > 0 && me.balance - d.cost < state.stakes.min;
     b.disabled = full || poor;
@@ -997,13 +1003,30 @@ function drawBar() {
     b.onclick = async () => {
       $('barBox').close();
       const res = await call('drink', { item: d.id });
-      if (res.ok) Sound.play('glass');
+      if (res.ok) Sound.play(d.id === 'champagne' ? 'cork' : 'pour');
     };
     li.append(el('span', 'icon', DRINK_ICON[d.id]), text, b);
     return li;
   }));
 }
-$('barBtn').onclick = () => { $('barBox').showModal(); drawBar(); };
+// Första gången pekar en liten lapp ut baren
+let hinted = false;
+try { hinted = !!localStorage.getItem('blackjack-bar'); } catch { hinted = true; }
+let hintTimer = null;
+function hideHint() {
+  clearTimeout(hintTimer);
+  hinted = true;
+  $('barHint').hidden = true;
+  try { localStorage.setItem('blackjack-bar', '1'); } catch { /* privat läge */ }
+}
+function hintBar(open) {
+  if (hinted || hintTimer || !open || state.phase !== 'betting') return;
+  $('barHint').textContent = 'Thirsty? Buy a drink here';
+  $('barHint').hidden = false;
+  hintTimer = setTimeout(hideHint, 12000);
+}
+$('barHint').onclick = hideHint;
+$('barBtn').onclick = () => { hideHint(); $('barBox').showModal(); drawBar(); };
 
 // ---------- inställningar ----------
 const SETTINGS = {
@@ -1020,7 +1043,7 @@ function drawSettings() {
     if (b.dataset.set === 'view3d') b.disabled = !window.Play;
     if (b.dataset.set === 'voice') {
       b.disabled = !Voice.able;
-      b.querySelector('small').textContent = Voice.able ? 'The dealer calls the game out loud' : 'This browser has no English voice. Try Chrome or Edge.';
+      b.querySelector('small').textContent = Voice.able ? 'The dealer calls the game out loud' : 'This browser cannot play the voice';
       if (!Voice.able) b.setAttribute('aria-checked', false);
     }
   });
@@ -1272,7 +1295,12 @@ function drawGame() {
     if ($('dealerAvatar').dataset.key !== `house${face}`) {
       $('dealerAvatar').dataset.key = `house${face}`;
       delete $('dealerAvatar').dataset.frame;
-      $('dealerAvatar').innerHTML = Portrait.svg(face);
+      const img = el('img', 'face');
+      img.alt = '';
+      img.src = `dealers/${face}.webp`;
+      img.onerror = () => { if ($('dealerAvatar').dataset.key === `house${face}`) $('dealerAvatar').innerHTML = Portrait.svg(face); };
+      $('dealerAvatar').replaceChildren(img);
+      Voice.ready({ seat: face });
     }
   } else paintAvatar($('dealerAvatar'), state.dealer.avatar);
   $('dealer').classList.toggle('house', Number.isInteger(face));

@@ -1,4 +1,5 @@
-// Salongen i 3D: baren, borden och kameran. Samma scen används på startsidan, i lobbyn och i spelet.
+// Salongen i 3D: baren, borden och kameran. De privata rummen ligger i rooms.js.
+// Samma scen används på startsidan, i lobbyn och i spelet.
 // play.js lägger spelet ovanpå samma bord. app.js styr den via window.Lounge och klarar sig utan den om WebGL saknas.
 import * as T from 'three';
 
@@ -17,7 +18,10 @@ renderer.shadowMap.autoUpdate = false; // inget i rummet flyttar sig utom kamera
 const scene = new T.Scene();
 scene.background = new T.Color('#05070D');
 scene.fog = new T.Fog('#05070D', 10, 24);
-const camera = new T.PerspectiveCamera(42, 1, 0.1, 40);
+const camera = new T.PerspectiveCamera(42, 1, 0.1, 60);
+// Allt som hör till baren ligger i en egen grupp, så att den kan bytas mot ett privat rum
+const salon = new T.Group();
+scene.add(salon);
 
 // ---------- material ----------
 function paint(w, h, draw, repeat) {
@@ -77,13 +81,14 @@ const halo = paint(128, 128, (g) => {
   r.addColorStop(0, 'rgba(255,214,140,1)'); r.addColorStop(0.25, 'rgba(255,190,100,.42)'); r.addColorStop(1, 'rgba(255,170,80,0)');
   g.fillStyle = r; g.fillRect(0, 0, 128, 128);
 });
-function shine(x, y, z, size, opacity = 0.8) {
+function shine(x, y, z, size, opacity = 0.8, parent = salon) {
   const s = new T.Sprite(new T.SpriteMaterial({ map: halo, blending: T.AdditiveBlending, depthWrite: false, transparent: true, opacity, fog: false }));
   s.position.set(x, y, z);
   s.scale.setScalar(size);
-  scene.add(s);
+  parent.add(s);
+  return s;
 }
-function mesh(geo, mat, x = 0, y = 0, z = 0, parent = scene) {
+function mesh(geo, mat, x = 0, y = 0, z = 0, parent = salon) {
   const m = new T.Mesh(geo, mat);
   m.position.set(x, y, z);
   m.castShadow = m.receiveShadow = true;
@@ -122,6 +127,26 @@ const box = (w, h, d, mat, x, y, z, parent) => mesh(new T.BoxGeometry(w, h, d), 
   }
 }
 
+// ---------- dörren till de privata rummen ----------
+{
+  const g = new T.Group();
+  box(2.5, 3.3, 0.16, wood, 0, 1.65, 0, g);
+  for (const s of [-1, 1]) {
+    box(1.05, 2.8, 0.1, std('#0A0D16', 0.3, 0.2), s * 0.54, 1.42, 0.08, g);
+    for (const [y, h] of [[0.72, 1.05], [2.05, 1.25]]) {
+      for (const k of [-1, 1]) { box(0.02, h, 0.02, brass, s * 0.54 + k * 0.4, y, 0.14, g); box(0.82, 0.02, 0.02, brass, s * 0.54, y + k * h / 2, 0.14, g); }
+    }
+    mesh(new T.TorusGeometry(0.09, 0.014, 10, 28), brass, s * 0.13, 1.35, 0.17, g);
+    box(0.09, 0.3, 0.09, glow('#FFCB82', 2.2), s * 1.42, 2.3, 0.1, g);
+    shine(s * 1.42, 2.3, 0.25, 1.3, 0.6, g);
+  }
+  const sign = paint(512, 96, (c) => { c.textAlign = 'center'; c.font = '700 54px Sora, Georgia, serif'; c.letterSpacing = '18px'; c.shadowColor = '#FFB04A'; c.shadowBlur = 20; c.fillStyle = '#FFE3AE'; c.fillText('PRIVATE', 262, 66); });
+  mesh(new T.PlaneGeometry(1.5, 0.28), new T.MeshBasicMaterial({ map: sign, transparent: true, depthWrite: false }), 0, 3.06, 0.1, g).castShadow = false;
+  g.position.set(7.5, 0, -6.7);
+  g.rotation.y = -0.45;
+  salon.add(g);
+}
+
 // ---------- baren ----------
 {
   box(11.4, 1.02, 0.72, wood, 0, 0.51, -5.2);
@@ -130,7 +155,7 @@ const box = (w, h, d, mat, x, y, z, parent) => mesh(new T.BoxGeometry(w, h, d), 
   const rod = new T.InstancedMesh(new T.CylinderGeometry(0.035, 0.035, 0.86, 10), wood, 108);
   const m = new T.Matrix4();
   for (let i = 0; i < 108; i++) rod.setMatrixAt(i, m.makeTranslation(-5.65 + i * 0.1055, 0.5, -4.83));
-  scene.add(rod);
+  salon.add(rod);
   const foot = mesh(new T.CylinderGeometry(0.028, 0.028, 11.4, 12), brass, 0, 0.2, -4.6);
   foot.rotation.z = Math.PI / 2;
   box(11.4, 0.02, 0.02, glow('#FFB65C', 3), 0, 0.985, -4.8);
@@ -165,7 +190,7 @@ const box = (w, h, d, mat, x, y, z, parent) => mesh(new T.BoxGeometry(w, h, d), 
     all.setMatrixAt(n, m);
     all.setColorAt(n++, new T.Color(tint[Math.floor(Math.random() * tint.length)]));
   }
-  scene.add(all);
+  salon.add(all);
   // Skylten
   const sign = paint(1024, 200, (g) => {
     g.textAlign = 'center'; g.font = '700 108px Sora, Georgia, serif'; g.letterSpacing = '26px';
@@ -195,7 +220,7 @@ const box = (w, h, d, mat, x, y, z, parent) => mesh(new T.BoxGeometry(w, h, d), 
     mesh(new T.CylinderGeometry(0.025, 0.025, 0.74, 10), brass, 0, 0.37, 0, g);
     mesh(new T.CylinderGeometry(0.2, 0.22, 0.03, 24), brass, 0, 0.015, 0, g);
     g.position.set(-4.5 + i * 1.5, 0, -4.15);
-    scene.add(g);
+    salon.add(g);
   }
 }
 
@@ -349,7 +374,7 @@ for (const [x, z, turn, color] of [[-5.9, -1.3, 0.5, '#1E3A72'], [5.9, -1.5, -0.
   const t = table(color, false).g;
   t.position.set(x, 0, z);
   t.rotation.y = turn;
-  scene.add(t);
+  salon.add(t);
   mesh(new T.CylinderGeometry(0.005, 0.005, 1.9, 6), brass, x, 3.65, z);
   mesh(new T.ConeGeometry(0.34, 0.26, 28, 1, true), brass, x, 2.75, z);
   mesh(new T.SphereGeometry(0.07, 14, 10), glow('#FFD9A0', 4), x, 2.66, z).castShadow = false;
@@ -375,7 +400,7 @@ let chandelier;
   }
   mesh(new T.CylinderGeometry(0.012, 0.012, 1.2, 8), brass, 0, 0.7, 0, c);
   c.position.set(0, 3.95, -1.5);
-  scene.add(c);
+  salon.add(c);
   chandelier = c;
   shine(0, 4.05, -1.5, 3.4, 0.5);
 }
@@ -439,18 +464,63 @@ function layout() {
   camera.setViewOffset(w, h, w / 2 - (a.left + a.width / 2), h / 2 - (a.top + a.height / 2), w, h);
   camera.updateProjectionMatrix();
 }
-const hooks = { camera: null, tick: null }; // fylls i av play.js
+const hooks = { camera: null, tick: null, room: null, roomTick: null }; // fylls i av play.js och rooms.js
+// Ljuset i rummet just nu. rooms.js byter ut det, play.js utgår från det i finalen
+const mood = { sky: sky.intensity, key: key.intensity, lamps: lamps.map((l) => l.intensity), pitch: 0.58, no: 0 };
+let level = 0;
+let room = 0; // rummet som syns: 0 = baren, annars nivån
+const PRIVATE = 2; // från och med den här nivån spelar man i ett eget rum
+const roomFor = () => (view !== 'home' && level >= PRIVATE && hooks.room ? level : 0);
+function enter(n) {
+  if (n === room) return;
+  room = n;
+  salon.visible = !n;
+  hooks.room?.show(n);
+  renderer.shadowMap.needsUpdate = true;
+}
+// En kort svart ridå mellan rummen
+let veil = null;
+function curtain(ms, change) {
+  if (calm.matches || document.hidden || !running) { change(); return; }
+  if (veil) veil.change();
+  veil = { start: performance.now(), ms, change: () => { if (!veil?.done) { if (veil) veil.done = true; change(); } } };
+}
+const smooth = (k) => k * k * k * (k * (6 * k - 15) + 10);
 let roll = 0;
+let shade = 0;
+let landed = null;
+function land() { const f = landed; landed = null; f?.(); }
+const curve = (list) => new T.CatmullRomCurve3(list, false, 'centripetal');
+// Ankomsten till ett privat rum: varje rum har sin egen kamerabana
+function arrive(fade = true) {
+  enter(level);
+  const a = hooks.room.arrival(level);
+  flight = { start: performance.now(), ms: a.ms, done: land, fade, step: a.step, path: curve([...a.path, lobbyPos()]), looks: curve([...a.looks, aim.clone(), aim.clone()]) };
+}
 function place(t) {
   roll = 0;
-  chandelier.visible = view === 'home' && !(flight && t - flight.start > flight.ms * 0.55);
+  chandelier.visible = view === 'home' && !(flight && !flight.gate && t - flight.start > flight.ms * 0.55);
+  let dark = 0;
+  if (veil) {
+    const k = (t - veil.start) / veil.ms;
+    dark = Math.max(0, 1 - Math.abs(k - 0.5) * 2.6);
+    if (k >= 0.5) veil.change();
+    if (k >= 1) veil = null;
+  }
   if (flight) {
     // Bildens tidsstämpel kan vara lite äldre än starten, därför aldrig under 0
     const k = Math.max(0, Math.min(1, (t - flight.start) / flight.ms));
-    const e = k * k * k * (k * (6 * k - 15) + 10);
+    const e = flight.gate ? k * k * (1.6 - 0.6 * k) : smooth(k);
     flight.path.getPoint(e, now.pos);
     flight.looks.getPoint(e, now.look);
-    if (k === 1) { const done = flight.done; flight = null; view = 'lobby'; done(); }
+    flight.step?.(k);
+    if (flight.gate) dark = Math.max(0, (k - 0.78) / 0.2);
+    else if (flight.fade) dark = Math.max(0, 1 - k * 9);
+    if (k === 1) {
+      const { done } = flight;
+      flight = null;
+      if (done !== land) { done(); dark = 1; } else { view = 'lobby'; land(); if (room !== roomFor()) curtain(900, () => enter(roomFor())); }
+    }
   } else if (view === 'play' && hooks.camera) {
     roll = hooks.camera(now, t, area) || 0;
   } else if (view === 'lobby') {
@@ -463,6 +533,7 @@ function place(t) {
     now.pos.copy(HOME.pos).add(V(Math.sin(s * 0.13) * 0.55 + pointer.sx * 0.35, Math.sin(s * 0.19) * 0.08 - pointer.sy * 0.12, Math.cos(s * 0.1) * 0.35));
     now.look.copy(HOME.look);
   }
+  if (dark !== shade) { shade = dark; canvas.style.opacity = dark ? Math.max(0, 1 - dark).toFixed(3) : ''; }
   camera.position.copy(now.pos);
   camera.lookAt(now.look);
   if (roll) camera.rotateZ(roll);
@@ -471,6 +542,7 @@ function place(t) {
 function render(t = performance.now()) {
   place(t);
   if (view === 'play') hooks.tick?.(t);
+  hooks.roomTick?.(t);
   dust.rotation.y = t / 90000;
   dust.position.y = Math.sin(t / 5000) * 0.1;
   renderer.render(scene, camera);
@@ -501,24 +573,40 @@ window.Lounge = {
   stop() { running = false; },
   // rect: ytan där bordet ska synas, i bildpunkter räknat från scenens hörn
   frame(rect) { area = rect; layout(); if (running) render(); },
-  home() { view = 'home'; flight = null; main.decor.visible = true; },
-  play() { view = 'play'; flight = null; main.decor.visible = false; },
-  lobby() { view = 'lobby'; flight = null; main.decor.visible = true; if (running) render(); },
+  home() { view = 'home'; flight = null; landed = null; main.decor.visible = true; enter(0); },
+  play() { const cut = view !== 'play'; view = 'play'; flight = null; land(); main.decor.visible = false; if (cut) enter(roomFor()); },
+  lobby() { view = 'lobby'; flight = null; land(); main.decor.visible = true; enter(roomFor()); if (running) render(); },
   get flying() { return !!flight; },
   // Från dörren, längs baren och runt till bordet
   fly() {
     return new Promise((done) => {
       const end = lobbyPos();
       if (calm.matches || document.hidden) { this.lobby(); done(); return; }
+      landed = done;
+      if (level >= PRIVATE && hooks.room) {
+        flight = {
+          start: performance.now(), ms: 2300, gate: true, done: () => { view = 'lobby'; arrive(); },
+          path: curve([now.pos.clone(), V(1.2, 1.65, 4.4), V(4.1, 1.7, 0.6), V(6.6, 1.6, -4.6)]),
+          looks: curve([now.look.clone(), V(4.6, 1.5, -6), V(7.2, 1.5, -6.6), V(7.5, 1.5, -6.7)]),
+        };
+        return;
+      }
       flight = {
-        start: performance.now(), ms: 4600, done,
+        start: performance.now(), ms: 4600, done: land,
         path: new T.CatmullRomCurve3([now.pos.clone(), V(-2.9, 1.5, 3.4), V(-3.5, 1.45, 0), V(-1.6, 1.5, -3), V(2.3, 1.75, -2.7), V(3.7, 2.7, 0.6), end], false, 'centripetal'),
         looks: new T.CatmullRomCurve3([now.look.clone(), V(-0.4, 1.4, -5), V(0.6, 1.5, -6.6), V(3.4, 1.7, -6.8), V(1.6, 1.1, -1.5), aim.clone(), aim.clone()], false, 'centripetal'),
       };
     });
   },
-  skip() { if (flight) flight.start = -1e9; },
-  level(n) { drawFelt(feltCanvas, n); feltMap.needsUpdate = true; },
+  skip() { if (flight?.gate) { view = 'lobby'; arrive(false); } if (flight) flight.start = -1e9; },
+  level(n) {
+    level = n;
+    drawFelt(feltCanvas, n);
+    feltMap.needsUpdate = true;
+    if (view === 'home' || flight || roomFor() === room) return;
+    if (view === 'lobby' && roomFor() && running && !calm.matches && !document.hidden) curtain(700, () => { if (view === 'lobby' && !flight) { if (roomFor()) arrive(); else enter(0); } });
+    else curtain(1400, () => enter(roomFor()));
+  },
   // En färg per stol, eller null för en ledig
   chairs(colors) { colors.forEach((c, i) => main.chairs[i].userData.cloth.color.set(c || '#4A3A33')); },
   // Var stol i (1–6) hamnar på skärmen
@@ -540,4 +628,4 @@ renderer.shadowMap.needsUpdate = true;
 layout();
 window.dispatchEvent(new Event('lounge'));
 
-export { V, scene, camera, renderer, paint, std, mesh, seatAt, seatAngle, BOX, chipGeo, chipMats, main, brass, halo, key, sky, lamps, hooks, calm, canvas };
+export { pointer, salon, mood, box, shine, glow, wood, marble, leather, dark, V, scene, camera, renderer, paint, std, mesh, seatAt, seatAngle, BOX, chipGeo, chipMats, main, brass, halo, key, sky, lamps, hooks, calm, canvas };

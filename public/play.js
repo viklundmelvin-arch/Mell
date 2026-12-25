@@ -1,7 +1,8 @@
 // Spelet i 3D. Läser samma tillstånd som resten av sidan och ritar kort, marker, dealer och publik
 // på bordet från scene.js. Knappar och siffror är vanlig HTML som läggs på rätt plats ovanpå.
 import * as T from 'three';
-import { V, scene, camera, renderer, paint, std, mesh, seatAt, seatAngle, BOX, chipGeo, chipMats, main, brass, halo, key, sky, lamps, hooks, calm, canvas } from './scene.js';
+import { V, scene, camera, renderer, paint, std, mesh, seatAt, seatAngle, BOX, chipGeo, chipMats, main, brass, halo, key, sky, lamps, mood, hooks, calm, canvas } from './scene.js';
+import * as Face from './dealer.js';
 
 const TOP = 0.956; // filtens höjd
 const SHOE = V(1.22, 1.03, -0.3);
@@ -219,44 +220,35 @@ const load = (svg, done) => {
   };
   img.src = `data:image/svg+xml,${encodeURIComponent(svg)}`;
 };
-const dealer = { key: null, maps: {}, g: new T.Group(), talk: 0, lean: 0, reach: 0 };
-{
-  const geo = new T.PlaneGeometry(1.06, 1.11).translate(0, 0.5, 0);
-  dealer.body = new T.Mesh(geo, new T.MeshBasicMaterial({ transparent: true, alphaTest: 0.35, toneMapped: false, color: '#EDE3D6' }));
-  dealer.body.visible = false;
-  dealer.g.position.copy(DEALER);
-  dealer.g.add(dealer.body);
-  world.add(dealer.g);
-}
+const dealer = { key: null, map: null, g: new T.Group(), lean: 0, reach: 0 };
+dealer.g.position.copy(DEALER);
+dealer.g.add(Face.body);
+world.add(dealer.g);
 function setDealer(d) {
   const name = Number.isInteger(d.house) ? `h${d.house}` : `p${JSON.stringify(d.avatar)}`;
   if (dealer.key === name) return;
   dealer.key = name;
-  Object.values(dealer.maps).forEach((m) => m.dispose());
-  dealer.maps = {};
-  if (!Number.isInteger(d.house) && !d.avatar) { dealer.body.visible = false; return; }
-  const inner = d.avatar && !Number.isInteger(d.house) ? Avatar.svg(d.avatar).replace('<svg ', '<svg x="38" y="20" width="124" height="124" ') : '';
-  const looks = inner ? { rest: { face: `<defs><clipPath id="round"><circle cx="100" cy="82" r="62"/></clipPath></defs><g clip-path="url(#round)">${inner}</g><circle cx="100" cy="82" r="62" fill="none" stroke="#D2A04A" stroke-width="4"/>` } }
-    : { rest: {}, blink: { blink: true }, talk: { talk: true } };
-  for (const [look, opts] of Object.entries(looks)) {
-    load(Portrait.svg(inner ? 0 : d.house, { body: true, ...opts }), (map) => {
-      if (dealer.key !== name) { map.dispose(); return; }
-      dealer.maps[look] = map;
-      if (look === 'rest') { dealer.body.material.map = map; dealer.body.material.needsUpdate = true; dealer.body.visible = true; }
-    });
+  const wear = (map, house) => {
+    if (dealer.key !== name) { map.dispose(); return; }
+    Face.wear(map, house);
+    dealer.map?.dispose();
+    dealer.map = map;
+  };
+  if (Number.isInteger(d.house)) {
+    Face.photo(d.house, (map) => wear(map, d.house), () => load(Portrait.svg(d.house, { body: true }), (map) => wear(map, null)));
+    return;
   }
+  if (!d.avatar) { Face.body.visible = false; return; }
+  // En spelare som är dealer: spelarens egen avatar ovanför dealerns väst
+  const inner = Avatar.svg(d.avatar).replace('<svg ', '<svg x="38" y="20" width="124" height="124" ');
+  load(Portrait.svg(0, { body: true, face: `<defs><clipPath id="round"><circle cx="100" cy="82" r="62"/></clipPath></defs><g clip-path="url(#round)">${inner}</g><circle cx="100" cy="82" r="62" fill="none" stroke="#D2A04A" stroke-width="4"/>` }), (map) => wear(map, null));
 }
 function moveDealer(t) {
-  const m = dealer.maps;
-  if (m.rest) {
-    const talking = t < dealer.talk && Math.sin(t / 47) + Math.sin(t / 83) > 0.1;
-    dealer.body.material.map = (talking && m.talk) || (t % 4300 < 130 && m.blink) || m.rest;
-  }
   dealer.lean += (dealer.reach - dealer.lean) * soft(0.07);
   dealer.g.quaternion.copy(camera.quaternion);
-  dealer.g.rotateZ(-dealer.lean * 0.07 + (calm.matches ? 0 : Math.sin(t / 1700) * 0.006));
-  dealer.g.position.set(DEALER.x + dealer.lean * 0.1, DEALER.y, DEALER.z);
-  dealer.body.scale.y = 1 + (calm.matches ? 0 : Math.sin(t / 1100) * 0.004);
+  dealer.g.scale.setScalar(small(bounds) ? 0.86 : 1);
+  Face.live(t, { reach: dealer.reach * 1.1, lean: dealer.lean * 0.5, level: Voice.level, calm: calm.matches });
+  Face.shade(1 - dim * 0.12);
 }
 
 // ---------- ljuset på den som spelar ----------
@@ -343,17 +335,17 @@ function moveCrowd(t) {
     move(420, (k) => { crowd.bulb.material.opacity = (1 - k) * 0.7; });
   }
 }
-const NORMAL = { sky: sky.intensity, key: key.intensity, lamps: lamps.map((l) => l.intensity), color: key.color.clone() };
 let dim = 0;
+let lit = 0; // vilket rums ljus som gäller
 function light() {
   const final = world.visible && st?.tournament?.final ? 1 : 0;
-  if (Math.abs(dim - final) < 0.002 && dim === final) return;
+  if (dim === final && lit === mood.no) return;
+  lit = mood.no;
   dim += (final - dim) * soft(0.05);
   if (Math.abs(dim - final) < 0.002) dim = final;
-  sky.intensity = NORMAL.sky * (1 - dim * 0.65);
-  key.intensity = NORMAL.key * (1 + dim * 0.5);
-  lamps.forEach((l, i) => { l.intensity = NORMAL.lamps[i] * (1 - dim * 0.6); });
-  renderer.toneMappingExposure = 1.15;
+  sky.intensity = mood.sky * (1 - dim * 0.65);
+  key.intensity = mood.key * (1 + dim * 0.5);
+  lamps.forEach((l, i) => { l.intensity = mood.lamps[i] * (1 - dim * 0.6); });
 }
 
 // ---------- kameran ----------
@@ -391,7 +383,7 @@ hooks.camera = (now, t, a) => {
     yaw = lean(at0) * 0.3;
     wide = Math.abs(lean(at0)) * 0.42; // hörnplatserna behöver mer i bild
     const p = at(at0, -0.52);
-    aim = V(p.x * 0.58, 1.05, mix(-0.5, p.z, 0.52));
+    aim = V(p.x * 0.58, 1.29, mix(-0.5, p.z, 0.52)); // högt nog för att dealerns ansikte ska synas under ledartavlan
     if (final) { aim.y += 0.16; zoom = 1.1; }
     if (dealing) zoom *= 0.96;
     // Luta dig fram när det är dags att satsa, så att cirklarna blir lätta att träffa
@@ -420,7 +412,7 @@ hooks.camera = (now, t, a) => {
   const w = a?.width || canvas.clientWidth;
   const tall = a?.height || h;
   const need = Math.max((phone ? 1.62 + wide : 4.35) / (w * unit), (phone ? 2.2 : 2.62) / (tall * unit)) * eye.zoom;
-  pitch += ((phone ? (final ? 0.74 : 0.92) : final ? 0.55 : 0.8) - pitch) * speed; // lägre kamera i finalen, så att publiken syns
+  pitch += ((phone ? (final ? 0.74 : mood.no ? 0.82 : 0.9) : final ? 0.55 : mood.pitch) - pitch) * speed; // lägre kamera i finalen, så att publiken syns
   const dir = V(Math.sin(eye.yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(eye.yaw) * Math.cos(pitch));
   now.look.copy(eye.aim);
   now.pos.copy(eye.aim).addScaledVector(dir, need);
@@ -478,7 +470,7 @@ function placeUi() {
   const right = V(Math.cos(eye.yaw), 0, -Math.sin(eye.yaw));
   put(dealerUi.value, DEALT.clone().addScaledVector(right, (n * dealerStep(n)) / 2 + (phone ? 0.13 : 0.17)));
   // På mobilen ligger repliken som en undertext över västen
-  if (phone) put(dealerUi.who, V(DEALER.x, 1.13, DEALER.z), 150, 1e4, 36);
+  if (phone) put(dealerUi.who, V(DEALER.x, 1.13, DEALER.z), 150, 1e4, 100);
   else put(dealerUi.who, V(DEALER.x, 1.72, DEALER.z).addScaledVector(right, 0.36));
 }
 const dealerStep = (n) => (n > 4 ? 0.13 : n > 2 ? 0.17 : 0.225);
@@ -594,14 +586,11 @@ window.Play = {
     for (const x of glasses.values()) world.remove(x.g);
     cards.clear(); piles.clear(); glasses.clear();
     main.chairs.forEach((c) => { c.visible = true; });
-    dim = 0.01;
-    light();
     dim = 0;
-    sky.intensity = NORMAL.sky; key.intensity = NORMAL.key; lamps.forEach((l, i) => { l.intensity = NORMAL.lamps[i]; });
+    sky.intensity = mood.sky; key.intensity = mood.key; lamps.forEach((l, i) => { l.intensity = mood.lamps[i]; });
     renderer.shadowMap.needsUpdate = true;
   },
   update,
   back: setBack,
-  talk(ms) { dealer.talk = performance.now() + ms; },
 };
 window.dispatchEvent(new Event('play3d'));

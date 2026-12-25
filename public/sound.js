@@ -1,5 +1,6 @@
 'use strict';
 // Kort och marker är riktiga inspelningar (Kenney, CC0) i mappen ljud.
+// Publiken, sorlet i baren, dryckerna och valvdörren är skapade med ElevenLabs och ligger i ljud/rum.
 // Signaler som "din tur" och vinst är mjuka klocktoner som skapas här.
 const Sound = (() => {
   const KEY = 'blackjack-ljud';
@@ -9,6 +10,7 @@ const Sound = (() => {
   };
   const buffers = {};
   const last = {};
+  const rooms = {}; // längre inspelningar som hämtas först när de behövs
   let ctx = null;
   let out = null;
   let room = null;
@@ -71,6 +73,27 @@ const Sound = (() => {
     node.connect(room);
     s.start(t);
   }
+  const room3 = (name) => (rooms[name] ||= fetch(`ljud/rum/${name}.mp3`).then((r) => { if (!r.ok) throw Error(r.status); return r.arrayBuffer(); })
+    .then((b) => new Promise((ok, no) => ctx.decodeAudioData(b, ok, no))).catch((e) => { delete rooms[name]; throw e; }));
+  // Slutet tonas över i början, så att en slinga aldrig hackar
+  async function loop(name) {
+    const b = await room3(name);
+    const edge = Math.floor(b.sampleRate * 0.1);
+    const fade = Math.floor(b.sampleRate * 1.5);
+    const len = b.length - edge * 2 - fade;
+    const out2 = ctx.createBuffer(b.numberOfChannels, len, b.sampleRate);
+    for (let c = 0; c < b.numberOfChannels; c++) {
+      const from = b.getChannelData(c); const to = out2.getChannelData(c);
+      for (let i = 0; i < len; i++) {
+        const k = i / fade;
+        to[i] = k < 1 ? from[edge + i] * Math.sqrt(k) + from[edge + len + i] * Math.sqrt(1 - k) : from[edge + i];
+      }
+    }
+    return out2;
+  }
+  function take(name, volume) {
+    room3(name).then((b) => { const s = ctx.createBufferSource(); const g = ctx.createGain(); s.buffer = b; g.gain.value = volume; s.connect(g); g.connect(out); s.start(); }).catch(() => {});
+  }
   function bell(t, freq, volume, length = 1.1) {
     for (const [ratio, amount, decay] of [[1, 1, 1], [2, 0.35, 0.6], [3.01, 0.12, 0.35], [5.4, 0.05, 0.15]]) {
       const o = ctx.createOscillator();
@@ -99,7 +122,9 @@ const Sound = (() => {
     blackjack(t) { sample('hog', t, 0.8); sample('hog', t + 0.45, 0.7); [523, 659, 784, 1047, 1319].forEach((f, i) => bell(t + i * 0.11, f, 0.12, 1.5)); },
     side(t) { sample('hog', t, 0.6); [880, 1109, 1319].forEach((f, i) => bell(t + i * 0.09, f, 0.09)); },
     lose(t) { sample('krock', t, 0.45); bell(t + 0.05, 294, 0.09, 0.9); },
-    glass(t) { [2350, 3520, 4710].forEach((f, i) => bell(t + 0.5 + i * 0.03, f, 0.035, 0.7)); },
+    pour() { take('hall', 0.7); },
+    cork() { take('kork', 0.7); },
+    vault() { take('valv', 0.8); },
     chat(t) { bell(t, 1175, 0.05, 0.5); },
     stage(t) { sample('stapel', t, 0.5); [440, 554, 659].forEach((f, i) => bell(t + 0.2 + i * 0.16, f, 0.09, 1.3)); },
     push(t) { sample('stapel', t, 0.4); bell(t, 440, 0.07, 0.8); },
@@ -114,6 +139,8 @@ const Sound = (() => {
     get on() { return on; },
     get state() { return ctx ? ctx.state : 'none'; },
     get graph() { return ctx && { ctx, out }; }, // musiken delar samma utgång
+    room: room3,
+    loop,
     get loaded() { return Object.keys(buffers).length; },
     toggle() {
       on = !on;

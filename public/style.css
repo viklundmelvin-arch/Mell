@@ -516,6 +516,7 @@ button.spot:enabled, button.side:enabled { cursor: pointer; pointer-events: auto
 /* Avatarer */
 .avatar { display: block; flex: none; width: var(--size, 38px); height: var(--size, 38px); border-radius: 50%; overflow: hidden; background: #334155; }
 .avatar svg { display: block; width: 100%; height: 100%; }
+.avatar .face { display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 0; transform: scale(2.5); transform-origin: 50% 9%; }
 .grow { flex: 1; min-width: 0; }
 .me-row { display: flex; gap: 14px; align-items: flex-start; }
 .avatar-btn { --size: 80px; width: 80px; height: 80px; flex: none; padding: 0; border-radius: 50%; border: 3px solid var(--pc, var(--gold)); overflow: hidden; cursor: pointer; background: none; }
@@ -828,7 +829,31 @@ button.spot:enabled, button.side:enabled { cursor: pointer; pointer-events: auto
 }
 
 /* ---------- baren, inställningarna och finalen ---------- */
-#barBtn.muted { filter: grayscale(1); opacity: .5; }
+.bar-spot { position: absolute; z-index: 5; left: 12px; top: 12px; display: flex; align-items: center; gap: 12px; }
+#barBtn { display: flex; align-items: center; gap: 7px; min-height: 44px; padding: 0 17px 0 13px; border: 1px solid var(--gold); border-radius: 24px; background: linear-gradient(#1B2542, #0A0F1E); color: #FFE7B0; font: 700 15px/1 var(--head); cursor: pointer; box-shadow: 0 8px 22px rgb(0 0 0 / .5); transition: transform .2s var(--out), box-shadow .2s; }
+#barBtn span { font-size: 19px; }
+#barBtn:hover { transform: translateY(-2px); box-shadow: 0 10px 28px rgb(0 0 0 / .5), 0 0 22px rgb(242 193 78 / .4); }
+#barBtn.muted { border-color: #56658A; color: #C3CCDF; }
+#barHint { position: relative; margin: 0; padding: 9px 13px; border-radius: 12px; background: #FFF3D6; color: #1B1406; font-size: 14px; font-weight: 600; white-space: nowrap; box-shadow: 0 8px 22px rgb(0 0 0 / .45); cursor: pointer; animation: nudge 1.6s ease-in-out infinite; }
+#barHint::before { content: ""; position: absolute; left: -7px; top: 50%; translate: 0 -50%; border: 7px solid transparent; border-left: 0; border-right-color: #FFF3D6; }
+@keyframes nudge { 50% { transform: translateX(5px); } }
+@media (prefers-reduced-motion: reduce) { #barHint { animation: none; } }
+@media (max-width: 639.9px) {
+  .bar-spot { left: 8px; top: 8px; }
+  #barBtn { padding: 0 14px 0 10px; font-size: 14px; }
+  #barHint { font-size: 13px; padding: 7px 10px; }
+}
+.play-3d .final .bar-spot { top: 104px; }
+body:not(.play-3d) .bar-spot { top: auto; bottom: 10px; left: 10px; }
+@media (max-width: 899.9px) {
+  body:not(.play-3d) .bar-spot { top: 10px; bottom: auto; left: auto; right: 10px; flex-direction: row-reverse; }
+  body:not(.play-3d) #barBtn { width: 44px; padding: 0; justify-content: center; gap: 0; font-size: 0; }
+  body:not(.play-3d) #barHint::before { left: auto; right: -7px; border: 7px solid transparent; border-right: 0; border-left-color: #FFF3D6; }
+  body:not(.play-3d) .dealer-who { margin-right: 48px; }
+}
+@media (max-width: 639.9px) { .play-3d .final .bar-spot { top: 74px; } }
+.bar-how { margin: 0 0 6px; }
+.bar-note { margin: 0; color: var(--gold); font-weight: 700; }
 .glass { font-style: normal; }
 .drinks { list-style: none; margin: 0 0 16px; padding: 0; }
 .drinks li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); }
@@ -879,6 +904,7 @@ body:not(.play-3d) .tipsy .table { animation: sway 7s ease-in-out infinite; }
 .play-3d .table, .play-3d .felt { padding: 0; margin: 0; border: 0; background: none; box-shadow: none; border-radius: 0; }
 .play-3d .felt { position: relative; overflow: visible; min-height: 0; display: block; }
 .play-3d .felt::after { content: none; }
+.play-3d .top { background: linear-gradient(rgb(5 8 16 / .82), rgb(5 8 16 / .5) 60%, transparent); }
 .play-3d .table { min-height: 0; }
 .play-3d #seats .seat :is(.chair, .stack, .side small, .glass), .play-3d :is(.crest, .beam, .shoe, .tray, .print, .chair, .hand .stack, .spot .stack, .side .stack, .seat .side small, .seat .glass) { display: none; }
 .play-3d :is(.cards, .cards.big) { position: absolute; width: 1px; height: 1px; min-height: 0; overflow: hidden; clip-path: inset(50%); }
