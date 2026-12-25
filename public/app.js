@@ -157,6 +157,7 @@ function goHome(message) {
   setChatLog([]);
   toggleChat(false);
   $('resume').hidden = true;
+  awake?.release();
   show('home');
   if (message) toast(message);
 }
@@ -234,6 +235,12 @@ function modeCards(box, onPick) {
     box.append(b);
   }
 }
+$('quick').onclick = () => {
+  // Direkt till bordet, även utan namn
+  if (!$('name').value.trim()) $('name').value = 'Player';
+  submitHome('create', { mode: 0, bots: 3 });
+};
+$('rulesBtn').onclick = () => $('rules').showModal();
 modeCards($('homeModes'), (mode) => submitHome('create', { mode }));
 modeCards($('lobbyModes'), (mode) => call('mode', { mode }));
 if ($('code').value) $('homeForm').insertBefore($('joinBox'), $('newBox')); // inbjuden: koden först
@@ -335,6 +342,7 @@ $('betGo').onclick = () => {
   });
 };
 $('promptBtn').onclick = () => call('deal');
+$('readyBtn').onclick = () => call('ready');
 $('rebuyBtn').onclick = () => call('rebuy');
 $('passBtn').onclick = () => call('sitout');
 const KEYS = { h: 'hit', s: 'stand', d: 'double', p: 'split' };
@@ -478,6 +486,9 @@ socket.on('state', (s) => {
   else { drawGame(); show('game'); followTurn(); }
   moved.forEach(([n, old]) => slideFrom(n, old));
   if (animate) effects(prev, s);
+  track(prev, s);
+  if (['lobby', 'finished'].includes(s.phase)) awake?.release();
+  else keepAwake();
   placeChat();
 });
 
@@ -565,7 +576,7 @@ function drawLobby() {
   $('lobbyCount').textContent = `Players (${state.players.length} of 6)`;
   $('lobbyList').replaceChildren(...state.players.map((p) => {
     const li = el('li');
-    const notes = [p.id === state.you && 'you', p.id === state.hostId && 'host', !p.connected ? 'offline' : !state.lineup.includes(p.id) && 'watching'].filter(Boolean);
+    const notes = [p.bot && 'bot', p.id === state.you && 'you', p.id === state.hostId && 'host', !p.connected ? 'offline' : !state.lineup.includes(p.id) && 'watching'].filter(Boolean);
     li.append(avatarEl(p.avatar), el('span', 'grow', p.name), el('small', '', notes.join(', ')));
     if (p.id === state.you) {
       const b = el('button', 'btn small', 'Edit');
@@ -573,10 +584,23 @@ function drawLobby() {
       b.onclick = openEditor;
       li.append(b);
     }
+    if (p.bot && isHost()) {
+      const b = el('button', 'btn small', 'Remove');
+      b.type = 'button';
+      b.setAttribute('aria-label', `Remove ${p.name}`);
+      b.onclick = () => call('removebot', { id: p.id });
+      li.append(b);
+    }
     return li;
-  }), ...Array.from({ length: Math.max(0, 6 - state.players.length) }, () => {
+  }), ...Array.from({ length: Math.max(0, 6 - state.players.length) }, (_, i) => {
     const li = el('li', 'open');
     li.append(el('span', 'avatar'), el('span', 'grow', 'Open seat'));
+    if (i === 0 && isHost()) {
+      const b = el('button', 'btn small', 'Add bot');
+      b.type = 'button';
+      b.onclick = () => call('addbot');
+      li.append(b);
+    }
     return li;
   }));
   $('levels').replaceChildren(...state.levels.map((l, i) => {
@@ -611,7 +635,7 @@ function drawLobby() {
   const enough = state.players.filter((p) => p.connected).length >= need;
   $('start').hidden = !isHost();
   $('start').disabled = !enough;
-  $('lobbyInfo').textContent = !enough ? `${state.mode > 1 ? MODE[state.mode] : 'The match'} needs ${state.mode > 1 ? '' : 'at least '}${need} players. Share the link so more can join.` : isHost() ? '' : `Waiting for ${nameOf(state.hostId)} to start the match.`;
+  $('lobbyInfo').textContent = !enough ? `${state.mode > 1 ? MODE[state.mode] : 'The match'} needs ${state.mode > 1 ? '' : 'at least '}${need} players. Share the link or add bots.` : isHost() ? '' : `Waiting for ${nameOf(state.hostId)} to start the match.`;
 }
 
 function statusText(me) {
@@ -698,6 +722,91 @@ function drawBanner(me) {
   } else { sum._to = undefined; delete sum.dataset.round; sum.textContent = state.tournament?.final ? (net ? finalScore() : 'Play it again') : 'Your bet is returned'; }
 }
 
+// ---------- tips ----------
+let tipsOn = false;
+try { tipsOn = localStorage.getItem('blackjack-tips') === '1'; } catch { /* privat läge */ }
+function drawTip(me) {
+  $('tips').setAttribute('aria-pressed', tipsOn);
+  $('tips').setAttribute('aria-label', tipsOn ? 'Turn tips off' : 'Turn tips on');
+  let best = null;
+  if (tipsOn && state.actions.length) {
+    const h = me.hands[state.turn.handIndex];
+    best = Strategy.best({ value: h.value, soft: h.soft, rank: h.cards[0].rank }, state.dealer.value, state.actions);
+  }
+  document.querySelectorAll('[data-action]').forEach((b) => {
+    b.classList.toggle('tip', b.dataset.action === best);
+    b.setAttribute('aria-label', b.firstChild.textContent + (b.dataset.action === best ? ', recommended' : ''));
+  });
+}
+$('tips').onclick = () => {
+  tipsOn = !tipsOn;
+  try { localStorage.setItem('blackjack-tips', tipsOn ? '1' : '0'); } catch { /* privat läge */ }
+  toast(tipsOn ? 'Tips on. The best move is marked on your turn.' : 'Tips off.');
+  if (state) drawTip(state.players.find((p) => p.id === state.you));
+};
+
+// ---------- karriär ----------
+function drawCareer() {
+  const { n, have, need, title } = Career.level();
+  const bar = el('span', 'xp');
+  bar.append(el('i'));
+  bar.firstChild.style.width = `${(have / need) * 100}%`;
+  $('career').replaceChildren(el('b', 'lvl', n), el('span', 'career-title', title), el('span', 'career-count', `🏆 ${Career.stats.trophies.length} of ${Career.TROPHIES.length}`), bar);
+  $('career').setAttribute('aria-label', `Level ${n}, ${title}. Show your trophies`);
+}
+$('career').onclick = () => {
+  const c = Career.stats;
+  const { n, have, need, title } = Career.level();
+  $('careerTitle').textContent = `Level ${n} · ${title}`;
+  $('careerStats').replaceChildren(...[[c.rounds, 'rounds'], [c.won, 'won'], [c.blackjacks, 'blackjacks'], [c.best, 'best streak'], [c.matches, 'matches won'], [need - have, 'XP to next level']].map(([value, label]) => {
+    const box = el('p');
+    box.append(el('b', '', num(value)), el('small', '', label));
+    return box;
+  }));
+  $('trophies').replaceChildren(...Career.TROPHIES.map((t) => {
+    const li = el('li', c.trophies.includes(t.id) ? 'got' : '');
+    const text = el('div');
+    text.append(el('b', '', t.name), el('small', '', t.how));
+    li.append(el('span', 'icon', t.icon), text);
+    return li;
+  }));
+  $('careerBox').showModal();
+};
+// En i taget, efter att rundans egna effekter har fått synas
+const prizes = [];
+let prizeTimer = null;
+function award(res, wait) {
+  if (!res) return;
+  prizes.push(...res.trophies.map((t) => [t.icon, t.name, t.how]));
+  if (res.level) prizes.push(['⭐', `Level ${res.level.n}`, res.level.title]);
+  drawCareer();
+  if (prizes.length && !prizeTimer) prizeTimer = setTimeout(nextPrize, wait);
+}
+function nextPrize() {
+  const p = prizes.shift();
+  $('trophy').hidden = true;
+  if (!p) { prizeTimer = null; return; }
+  const text = el('div');
+  text.append(el('b', '', p[1]), el('small', '', p[2]));
+  $('trophy').replaceChildren(el('span', 'icon', p[0]), text);
+  void $('trophy').offsetWidth; // startar om animationen
+  $('trophy').hidden = false;
+  Sound.play('side');
+  prizeTimer = setTimeout(nextPrize, 3400);
+}
+function track(prev, next) {
+  if (!prev) return;
+  if (next.phase === 'results' && prev.phase !== 'results') award(Career.round(next), 2600);
+  if (next.phase === 'finished' && prev.phase !== 'finished') award(Career.match(next, next.mode === TOURNAMENT), 1800);
+}
+
+// Skärmen ska inte slockna mitt i en hand
+let awake = null;
+async function keepAwake() {
+  if (awake || document.hidden || !navigator.wakeLock) return;
+  try { awake = await navigator.wakeLock.request('screen'); awake.addEventListener('release', () => { awake = null; }); } catch { /* inte tillåtet, spelet fungerar ändå */ }
+}
+
 const shownChips = new Map();
 function drawGame() {
   const me = state.players.find((p) => p.id === state.you);
@@ -762,6 +871,13 @@ function drawGame() {
   if (state.betLimits) drawBet();
   $('actions').hidden = !state.actions.length;
   document.querySelectorAll('[data-action]').forEach((b) => { b.hidden = !state.actions.includes(b.dataset.action); });
+  drawTip(me);
+  const wait = state.rebuy ? null : state.ready;
+  $('readyBtn').hidden = !wait;
+  if (wait) {
+    $('readyBtn').disabled = wait.mine;
+    $('readyBtn').textContent = wait.mine ? `Waiting for ${plural(wait.left, 'player')}` : state.phase === 'stage' ? 'Continue' : state.round >= state.totalRounds && !t ? 'See the results' : 'Next hand';
+  }
   $('promptBtn').hidden = !state.prompt?.mine;
   if (state.prompt) $('promptBtn').textContent = { deal: 'Deal the cards', flip: 'Flip your card', draw: 'Draw a card' }[state.prompt.type];
 }
@@ -805,8 +921,8 @@ function drawSeats() {
       text.append(head, el('div', 'money'));
       const ring = el('span', 'ring');
       ring.append(el('span', 'avatar'));
-      const saldo = el('span', '', 'Balance ');
-      saldo.append(el('b', 'bal'));
+      const saldo = el('span');
+      saldo.append(el('i', 'lbl', 'Balance '), el('b', 'bal'));
       const insats = el('span', '', 'Bet ');
       insats.append(el('b', 'stake'));
       text.lastChild.append(saldo, insats);
@@ -826,7 +942,7 @@ function drawSeats() {
     seat.className = `seat${net > 0 ? ' won' : ''}${p.hands.length > 1 ? ' split' : ''}${p.id === state.you ? ' me' : ''}${turn ? ' turn' : ''}${p.out ? ' out' : ''}`;
     seat.querySelector('.nm').textContent = p.id === state.you ? `${p.name} (you)` : p.name;
     seat.querySelector('.tag').textContent = p.rebought ? 'Back soon' : p.out ? 'Out' : !p.connected ? 'Away' : turn ? 'Playing'
-      : state.phase === 'betting' && p.bet ? 'Ready' : '';
+      : state.phase === 'betting' && p.bet ? 'Ready' : p.bot ? 'Bot' : '';
     Fx.count(seat.querySelector('.bal'), p.balance, num, { delay: state.phase === 'results' ? 1900 : 0 });
     seat.querySelector('.stake').textContent = p.bet ? num(p.bet) : '–';
 
@@ -1016,6 +1132,7 @@ $('chatForm').onsubmit = async (e) => {
 
 setChatLog([]);
 drawProfile();
+drawCareer();
 ['10', 'J', 'Q', 'K', 'A'].forEach((rank, id) => {
   const c = makeCard({ id, rank, suit: 'S' });
   c.style.setProperty('--i', id - 2);

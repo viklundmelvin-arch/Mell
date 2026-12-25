@@ -9,6 +9,7 @@ const ROUND_CHOICES = [5, 10, 20];
 const TOURNAMENT = 1;
 const MODES = [0, TOURNAMENT, 2, 3, 4, 5, 6]; // 0 = öppet bord för 2–6, 1 = turnering, annars exakt antal (2 är 1v1)
 // Nivåer. Turneringen går upp en nivå varje gång någon åker ut.
+const Bots = require('./bots');
 const STAKES = [
   { name: 'Casual', min: 10, max: 100, side: 100, buyIn: 1000 },
   { name: 'Regular', min: 100, max: 1000, side: 1000, buyIn: 10000 },
@@ -33,6 +34,7 @@ const DEFAULT_TIMINGS = {
   rebuy: 20000, // så länge väntar bordet på att någon köper in sig igen
   prompt: 8000, // spelare som är dealer trycker själv, annars går det vidare
   awayTurn: 1200, // paus innan en frånvarande spelare stannar, så att andra hinner se
+  bot: 1500, // ungefär så länge funderar en datorspelare
   awayGrace: 4000, // en sidomladdning ska inte räknas som frånkoppling
   hostGrace: 30000, // värden hinner dela länken i en annan app
   lobbyDrop: 120000,
@@ -101,15 +103,21 @@ class Room {
     this.changed();
   }
 
-  join(rawName, avatar) {
-    if (this.members.length >= MAX_PLAYERS) fail('The room is full.');
+  join(rawName, avatar, bot = false) {
     const name = this.freeName(rawName);
+    // En riktig spelare får alltid plats före en datorspelare
+    if (this.members.length >= MAX_PLAYERS && !bot && this.phase === 'lobby') {
+      const spare = this.members.findLast((m) => m.bot);
+      if (spare) this.remove(spare);
+    }
+    if (this.members.length >= MAX_PLAYERS) fail('The room is full.');
     const member = {
       id: crypto.randomUUID(),
       token: crypto.randomUUID(),
       seat: this.nextSeat++,
       name,
       avatar: Avatar.clean(avatar),
+      bot,
       connected: true,
       away: false,
       left: false,
@@ -117,9 +125,39 @@ class Room {
       ...this.blankMatch(false),
     };
     this.members.push(member);
-    if (!this.hostId) this.hostId = member.id;
+    if (!this.hostId && !bot) this.hostId = member.id;
     this.changed();
     return member;
+  }
+
+  addBot(id) {
+    this.requireHost(id);
+    if (this.phase !== 'lobby') fail('The match has already started.');
+    const { name, avatar } = Bots.profile(this.members.map((m) => m.name.toLowerCase()));
+    return this.join(name, avatar, true);
+  }
+
+  removeBot(id, botId) {
+    this.requireHost(id);
+    if (this.phase !== 'lobby') fail('The match has already started.');
+    const m = this.get(botId);
+    if (m?.bot) this.remove(m);
+  }
+
+  // Ger varje datorspelare tid att tänka när det är något den ska göra
+  wakeBots() {
+    for (const m of this.members) {
+      if (!m.bot) continue;
+      const job = Bots.task(this, m);
+      if (job?.key === m.botKey) continue;
+      clearTimeout(m.botTimer);
+      m.botKey = job?.key;
+      if (!job) continue;
+      m.botTimer = setTimeout(() => {
+        if (this.destroyed || Bots.task(this, m)?.key !== job.key) return;
+        try { job.run(); } catch (err) { if (!(err instanceof GameError)) throw err; }
+      }, this.t.bot * (0.6 + Math.random() * 0.8));
+    }
   }
 
   blankMatch(playing) {
@@ -132,8 +170,8 @@ class Room {
 
   get(id) { return this.members.find((m) => m.id === id); }
   byToken(token) { return this.members.find((m) => !m.left && m.token === token); }
-  isEmpty() { return !this.members.some((m) => !m.left); }
-  anyoneConnected() { return this.members.some((m) => m.connected); }
+  isEmpty() { return !this.members.some((m) => !m.left && !m.bot); }
+  anyoneConnected() { return this.members.some((m) => m.connected && !m.bot); }
   active() { return this.members.filter((m) => m.playing && !m.out); }
   bank() { return this.bankId ? this.get(this.bankId) : null; }
   bettors() { return this.active().filter((m) => m.id !== this.bankId); }
@@ -168,6 +206,7 @@ class Room {
   }
 
   clearAway(m) {
+    clearTimeout(m.botTimer);
     m.awayTimers.forEach(clearTimeout);
     m.awayTimers = [];
   }
@@ -212,10 +251,10 @@ class Room {
     const host = this.get(this.hostId);
     if (host && !host.left && !host.hostExpired) return;
     const seat = host ? host.seat : fromSeat ?? 0;
-    const here = this.members.filter((m) => m.connected && !m.left);
+    const here = this.members.filter((m) => m.connected && !m.left && !m.bot);
     const next = here.find((m) => m.seat > seat) || here[0];
     if (next) this.hostId = next.id;
-    else if (!host) this.hostId = this.members.find((m) => !m.left)?.id ?? null;
+    else if (!host) this.hostId = this.members.find((m) => !m.left && !m.bot)?.id ?? null;
   }
 
   // ---------- matchen ----------
@@ -251,7 +290,7 @@ class Room {
 
   // De som får plats vid bordet i nästa match. Resten tittar på.
   lineup() {
-    return this.mode > TOURNAMENT ? this.members.filter((m) => m.connected).slice(0, this.mode) : this.members;
+    return this.mode > TOURNAMENT ? this.members.filter((m) => m.connected).sort((a, b) => a.bot - b.bot).slice(0, this.mode) : this.members;
   }
 
   start(id) {
@@ -332,6 +371,23 @@ class Room {
     } else this.after(this.t.bet, () => this.closeBets(), true);
     this.changed();
   }
+
+  // De som måste vara klara för att nästa runda ska börja direkt
+  waiters() {
+    const here = this.members.filter((m) => m.connected && !m.away && !m.left && !m.bot);
+    const playing = here.filter((m) => m.playing && !m.out);
+    return playing.length ? playing : here;
+  }
+
+  ready(id) {
+    if (!['results', 'stage'].includes(this.phase)) return;
+    const m = this.get(id);
+    m.readyFor = this.pauseKey();
+    if (this.waiters().every((x) => x.readyFor === this.pauseKey())) this.beginRound();
+    else this.changed();
+  }
+
+  pauseKey() { return `${this.phase}${this.stage}-${this.seq}`; }
 
   // ---------- nytt inköp ----------
 
@@ -744,7 +800,10 @@ class Room {
     this.onChange = () => {};
   }
 
-  changed() { this.onChange(this); }
+  changed() {
+    this.wakeBots();
+    this.onChange(this);
+  }
 
   // Saldo plus det som ligger på bordet, så att listan inte hoppar när någon satsar
   total(m) {
@@ -805,6 +864,8 @@ class Room {
       busy: this.busy,
       bankId: this.bankId,
       prompt: this.prompt && { type: this.prompt, mine: forId === this.bankId },
+      ready: ['results', 'stage'].includes(this.phase) && this.waiters().includes(me)
+        ? { mine: me.readyFor === this.pauseKey(), left: this.waiters().filter((m) => m.readyFor !== this.pauseKey()).length } : null,
       actions: myTurn && !this.busy ? R.legalActions(me.hands[this.turn.handIndex], me.balance, me.hasSplit) : [],
       betLimits: canBet ? { min: this.stakes.min, max: this.betMax(me), side: this.stakes.side, balance: me.balance } : null,
       dealer: {
@@ -820,6 +881,7 @@ class Room {
         name: m.name,
         avatar: m.avatar,
         side: m.side,
+        bot: m.bot,
         sideResults: m.sideResults,
         roundNet: m.roundNet,
         connected: m.connected,

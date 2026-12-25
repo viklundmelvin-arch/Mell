@@ -18,6 +18,10 @@ Real-time blackjack for 2–6 players. Play chips only.
 
 A tournament starts at the level the host picks and moves up one level per stage, up to Legend. Each level has its own table: green, blue, burgundy, black and purple.
 
+**Play now** starts a table with three bots, and the host can add bots to any empty seat. Bots only see what a player would see, and a friend who joins a full room takes a bot's seat.
+
+Tap 💡 for tips: the move with the best odds is marked on your turn. Levels and trophies are saved in your own browser.
+
 On a computer you can play with the keys H (hit), S (stand), D (double) and P (split).
 
 ## Run it on your computer
@@ -73,7 +77,8 @@ npm test
 
 - `game/rules.js` – card values, legal moves and payouts
 - `game/room.js` – rooms, stakes, turns, rebuys, the tournament, and what each player may see
+- `game/bots.js` – the bots
 - `server.js` – web server, Socket.IO and chat
-- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
+- `public/` – what the browser shows (`avatar.js` draws the avatars, `cards.js` the card faces, `strategy.js` knows the best move, `career.js` keeps levels and trophies, `fx.js` the flying chips and gold, `sound.js` plays the sounds)
 - `public/ljud/` – recorded card and chip sounds from [Kenney](https://kenney.nl) (Casino Audio, CC0)
 - `test/` – automated tests

@@ -87,7 +87,7 @@ function createGameServer({ timings } = {}) {
     const requireRoom = () => { if (!room) throw new GameError('You are not in a room.'); };
     const requireNoRoom = () => { if (room) throw new GameError('You are already in a room.'); };
 
-    on('create', ({ name, avatar, mode = 0, level = 0 }) => {
+    on('create', ({ name, avatar, mode = 0, level = 0, bots = 0 }) => {
       requireNoRoom();
       Room.cleanName(name);
       if (!MODES.includes(mode)) throw new GameError('Unknown game mode.');
@@ -96,6 +96,11 @@ function createGameServer({ timings } = {}) {
       Object.assign(r, { mode, level, stakes: STAKES[level] });
       const m = r.join(name, avatar);
       const session = attach(r, m);
+      // Spela direkt: bordet fylls med datorspelare och matchen börjar
+      if (Number.isInteger(bots) && bots > 0) {
+        for (let i = 0; i < Math.min(bots, 5); i++) r.addBot(m.id);
+        r.start(m.id);
+      }
       broadcast(r);
       return session;
     });
@@ -132,6 +137,9 @@ function createGameServer({ timings } = {}) {
     on('rounds', ({ rounds }) => { requireRoom(); room.setRounds(member.id, rounds); });
     on('mode', ({ mode }) => { requireRoom(); room.setMode(member.id, mode); });
     on('stakes', ({ level }) => { requireRoom(); room.setStakes(member.id, level); });
+    on('addbot', () => { requireRoom(); room.addBot(member.id); });
+    on('removebot', ({ id }) => { requireRoom(); room.removeBot(member.id, id); });
+    on('ready', () => { requireRoom(); room.ready(member.id); });
     on('rebuy', () => { requireRoom(); room.rebuy(member.id); });
     on('sitout', () => { requireRoom(); room.sitOut(member.id); });
     on('start', () => { requireRoom(); room.start(member.id); });

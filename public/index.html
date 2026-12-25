@@ -4,6 +4,13 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0F172A">
+  <meta name="description" content="Your own private blackjack table. Play with friends or against bots. Play chips only.">
+  <meta property="og:title" content="Blackjack with friends">
+  <meta property="og:description" content="Come and sit down at my table. Tournaments, duels and side bets, play chips only.">
+  <meta property="og:image" content="https://blackjackwfriends.onrender.com/icon-512.png">
+  <meta property="og:type" content="website">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="apple-touch-icon" href="icon-180.png">
   <title>Blackjack with friends</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='7' fill='%230F172A'/><path d='M16 5c4 5 9 8 9 13a5 5 0 0 1-8 4l2 5h-6l2-5a5 5 0 0 1-8-4c0-5 5-8 9-13z' fill='%23fff'/></svg>">
   <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -34,8 +41,10 @@
           <button id="homeEdit" class="link" type="button">Create your avatar</button>
         </div>
       </div>
+      <button id="career" class="career" type="button"></button>
+      <button id="quick" class="btn gold wide quick" type="button">Play now<small>Solo against three bots</small></button>
       <section id="newBox">
-        <h2>Choose a game</h2>
+        <h2>Play with friends</h2>
         <div id="homeModes" class="modes"></div>
       </section>
       <section id="joinBox">
@@ -47,7 +56,7 @@
         </div>
       </section>
     </form>
-    <p class="fine">Play chips only. No real money.</p>
+    <p class="fine"><button id="rulesBtn" class="link" type="button">How to play</button> Play chips only. No real money.</p>
     </div>
   </main>
 
@@ -84,8 +93,9 @@
       <h1 id="roundInfo"></h1>
       <span class="room-code"><span>Room </span><b id="gameCode"></b></span>
       <button class="btn quiet sound chat-btn" type="button" aria-label="Open chat">💬<i hidden></i></button>
+      <button id="tips" class="btn quiet sound" type="button" aria-pressed="false">💡</button>
       <button id="sound" class="btn quiet sound" type="button"></button>
-      <button class="btn quiet leave" type="button">Leave</button>
+      <button class="btn quiet leave" type="button" aria-label="Leave"><span>Leave</span></button>
     </header>
     <aside class="board" aria-label="Leaderboard"><h2>Leaderboard</h2><ol id="board"></ol></aside>
     <section class="table" aria-label="Table"><div class="felt">
@@ -143,6 +153,7 @@
         <button type="button" id="rebuyBtn" class="btn gold"></button>
         <button type="button" id="passBtn" class="btn">No thanks</button>
       </div>
+      <button type="button" id="readyBtn" class="btn" hidden></button>
       <button type="button" id="promptBtn" class="btn gold" hidden></button>
       <div id="actions" class="actions" hidden>
         <button type="button" class="btn primary" data-action="hit">Hit<kbd>H</kbd></button>
@@ -205,7 +216,7 @@
   </dialog>
 
   <dialog id="odds" class="dialog" aria-labelledby="oddsTitle">
-    <h2 id="oddsTitle">Side bets</h2>
+    <h2 tabindex="-1" autofocus id="oddsTitle">Side bets</h2>
     <p>Bet extra on either one. They are settled as soon as the cards are dealt.</p>
     <h3>Perfect Pairs: your first two cards</h3>
     <dl><dt>Perfect pair, same card and suit</dt><dd>25:1</dd><dt>Colored pair, both red or both black</dt><dd>12:1</dd><dt>Mixed pair, one red and one black</dt><dd>6:1</dd></dl>
@@ -214,9 +225,34 @@
     <form method="dialog"><button class="btn primary wide">Close</button></form>
   </dialog>
 
+  <div id="trophy" class="trophy" role="status" hidden></div>
+
+  <dialog id="careerBox" class="dialog" aria-labelledby="careerTitle">
+    <h2 tabindex="-1" autofocus id="careerTitle"></h2>
+    <div id="careerStats" class="career-stats"></div>
+    <ul id="trophies" class="trophies"></ul>
+    <form method="dialog"><button class="btn primary wide">Close</button></form>
+  </dialog>
+
+  <dialog id="rules" class="dialog" aria-labelledby="rulesTitle">
+    <h2 tabindex="-1" autofocus id="rulesTitle">How to play</h2>
+    <p>Get closer to 21 than the dealer without going over.</p>
+    <h3>Card values</h3>
+    <p>Number cards count as their number, J, Q and K as 10, and an ace as 1 or 11.</p>
+    <h3>Your moves</h3>
+    <dl class="moves"><dt>Hit</dt><dd>Take one more card.</dd><dt>Stand</dt><dd>Keep what you have.</dd><dt>Double</dt><dd>Double your bet and take exactly one card.</dd><dt>Split</dt><dd>Turn a pair into two hands, each with its own bet.</dd></dl>
+    <h3>Who wins</h3>
+    <p>The dealer draws to 16 and stands on 17. A win pays 1 to 1. An ace with a 10, J, Q or K is a blackjack and pays 3 to 2. A tie is a push and you get your bet back.</p>
+    <h3>New to the game?</h3>
+    <p>Tap 💡 at the table. The move with the best odds is then marked on your turn.</p>
+    <form method="dialog"><button class="btn primary wide">Got it</button></form>
+  </dialog>
+
   <script src="/socket.io/socket.io.js"></script>
   <script src="avatar.js"></script>
   <script src="sound.js"></script>
+  <script src="strategy.js"></script>
+  <script src="career.js"></script>
   <script src="cards.js"></script>
   <script src="fx.js"></script>
   <script src="app.js"></script>
